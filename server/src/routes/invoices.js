@@ -89,6 +89,11 @@ function parseLineEdits(raw, codes, role) {
       if (name.length > 120) throw new HttpError(400, `Name for ${barcode} is too long`);
       out.name = name;
     }
+    if (e.purity !== undefined && e.purity !== null && e.purity !== '') {
+      const purity = String(e.purity).trim().toUpperCase();
+      if (!/^[A-Z0-9.]{1,10}$/.test(purity)) throw new HttpError(400, `Purity for ${barcode} is not valid`);
+      out.purity = purity;
+    }
     if (e.makingType !== undefined && e.makingType !== null && e.makingType !== '') {
       if (!MAKING_TYPES.includes(e.makingType)) throw new HttpError(400, `Unknown making type for ${barcode}`);
       out.makingType = e.makingType;
