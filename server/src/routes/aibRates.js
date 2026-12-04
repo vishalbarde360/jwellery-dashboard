@@ -1,14 +1,14 @@
-const express = require('express');
-const { getRates } = require('../services/aibRatesService');
+import express from 'express';
+import { getRates } from '../services/aibRatesService.js';
 
 const router = express.Router();
 
-router.get('/', async (req, res) => {
+router.get('/', async (_req, res) => {
   try {
     res.json(await getRates());
-  } catch (e) {
+  } catch {
     res.status(503).json({ error: 'Rates unavailable' });
   }
 });
 
-module.exports = router;
+export default router;
