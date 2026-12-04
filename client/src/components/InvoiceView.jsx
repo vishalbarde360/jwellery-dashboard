@@ -32,6 +32,38 @@ export function amountInWords(amount) {
   return `${[rupees, paise].filter(Boolean).join(' and ')} Only`;
 }
 
+
+// Returns and exchanges done against this bill (completed only).
+const MODE_NAME = { cash: 'cash', upi: 'UPI', card: 'card', bank: 'bank transfer' };
+const inr = (v) => `Rs. ${n2(v)}`;
+// barcode -> short tag shown under the piece: "Returned RET-000002" / "Exchanged RET-000003 → INV-000018"
+function returnedMap(returns = []) {
+  const out = {};
+  for (const r of returns) for (const l of r.lines || []) {
+    out[l.barcode] = r.settlement === 'exchange' ? `Exchanged ${r.returnNo}${r.exchange?.invoiceNo ? ` → ${r.exchange.invoiceNo}` : ''}` : `Returned ${r.returnNo}`;
+  }
+  return out;
+}
+// One line per return / exchange for the Narration, plus a line on a bill that was itself made by exchange.
+function changeNotes(invoice, returns = []) {
+  const notes = [];
+  if (invoice.exchangeOf?.invoiceNo) notes.push(`Exchange against bill ${invoice.exchangeOf.invoiceNo} (${invoice.exchangeOf.returnNo})`);
+  for (const r of returns) {
+    const codes = (r.lines || []).map((l) => l.barcode).join(', ');
+    if (r.settlement === 'exchange') {
+      const e = r.exchange || {};
+      const tail = e.extraPaid > 0 ? `, customer paid ${inr(e.extraPaid)} by ${MODE_NAME[e.payMode] || e.payMode}`
+        : e.refundBack > 0 ? `, ${inr(e.refundBack)} paid back by ${MODE_NAME[e.payMode] || e.payMode}` : '';
+      notes.push(`${r.returnNo}: ${codes} exchanged for ${inr(r.total)}, new bill ${e.invoiceNo || ''}${tail}`);
+    } else if (r.settlement === 'credit_note') {
+      notes.push(`${r.returnNo}: ${codes} returned, credit note ${r.creditNoteNo || ''} for ${inr(r.total)}`);
+    } else {
+      notes.push(`${r.returnNo}: ${codes} returned, ${inr(r.total)} refunded by ${MODE_NAME[r.refundMode] || r.refundMode}`);
+    }
+  }
+  return notes;
+}
+
 /* ───────────────────────── A4 tax invoice (same layout as the shop's printed bill) ───────────────────────── */
 const BROWN = '#3b2414';
 const GOLD_TEXT = '#f4c95d';
@@ -93,8 +125,10 @@ function OptionalImg({ src, className, fallback = null }) {
   return <img src={src} alt="" className={className} onError={() => setOk(false)} />;
 }
 
-function A4Invoice({ invoice, shop, logo, tz, copy, detailed }) {
+function A4Invoice({ invoice, shop, logo, tz, copy, detailed, returns }) {
   const lines = invoice.lines || [];
+  const backOf = returnedMap(returns);
+  const notes = changeNotes(invoice, returns);
   const cust = invoice.customer || {};
   const showPan = !detailed; // the public bill link never shows the PAN
   const gstPct = Number(invoice.gstPercent ?? 3);
@@ -111,7 +145,7 @@ function A4Invoice({ invoice, shop, logo, tz, copy, detailed }) {
   const name = (shop.name || 'Avira Jewellers').toUpperCase();
 
   // Payment modes the way the shop writes them: By Cash / RTGS / UPI / Card, only the ones used.
-  const MODE = { cash: 'By Cash', bank: 'RTGS', upi: 'UPI', card: 'Card' };
+  const MODE = { exchange: 'Exchange', cash: 'By Cash', bank: 'RTGS', upi: 'UPI', card: 'Card' };
   const paid = Object.keys(MODE)
     .map((m) => [m, (invoice.payments || []).filter((p) => p.mode === m).reduce((t, p) => t + Number(p.amount || 0), 0)])
     .filter(([, v]) => v > 0);
@@ -214,7 +248,10 @@ function A4Invoice({ invoice, shop, logo, tz, copy, detailed }) {
               {lines.map((l, i) => (
                 <tr key={l.barcode} className={i === 0 ? '[&>td]:pt-1.5' : ''}>
                   <td className={td}>{hsnOf(l)}</td>
-                  <td className={`${td} uppercase`} style={vline}>{l.name}</td>
+                  <td className={`${td} uppercase`} style={vline}>
+                    {l.name}
+                    {backOf[l.barcode] && <div className="mt-0.5 block w-fit rounded px-1 text-[9px] font-bold normal-case text-white" style={{ background: '#a3262f' }}>{backOf[l.barcode]}</div>}
+                  </td>
                   <td className={`${td} text-center`} style={vline}>{l.huid || ''}</td>
                   <td className={`${td} text-center`} style={vline}>{l.purity}</td>
                   <td className={`${td} text-center`} style={vline}>1</td>
@@ -240,7 +277,9 @@ function A4Invoice({ invoice, shop, logo, tz, copy, detailed }) {
         <div className="flex">
           <div className="flex-1">
             <div className="px-2 py-0.5" style={{ borderBottom: B }}>Rs.: <b className="italic" style={{ color: '#5a3309' }}>{amountInWords(invoice.grandTotal)}</b></div>
-            <div className="px-2 py-0.5" style={{ borderBottom: B }}>Narration :</div>
+            <div className="px-2 py-0.5" style={{ borderBottom: B }}>
+              Narration :{notes.map((n) => <div key={n} className="pl-2 font-semibold" style={{ color: '#a3262f' }}>{n}</div>)}
+            </div>
             <div className="flex gap-10 px-2 pt-1 pl-10">
               {paid.length
                 ? paid.map(([m, v]) => <div key={m} className="text-center leading-tight"><div>{MODE[m]}</div><div>{n2(v)}</div></div>)
@@ -283,11 +322,13 @@ function A4Invoice({ invoice, shop, logo, tz, copy, detailed }) {
 }
 
 /* ───────────────────────── Thermal 80 mm (unchanged layout) ───────────────────────── */
-function ThermalInvoice({ invoice, shop, logo, tz, copy, detailed }) {
+function ThermalInvoice({ invoice, shop, logo, tz, copy, detailed, returns }) {
   const lines = invoice.lines || [];
+  const backOf = returnedMap(returns);
+  const notes = changeNotes(invoice, returns);
   const cust = invoice.customer || {};
   const showPan = !detailed;
-  const pay = (invoice.payments || []).map((p) => `${p.mode === 'bank' ? 'BANK' : p.mode.toUpperCase()} ${money(p.amount)}`).join(', ');
+  const pay = (invoice.payments || []).map((p) => `${p.mode === 'bank' ? 'BANK' : p.mode.toUpperCase()}${p.mode === 'exchange' && p.ref ? ` (${p.ref})` : ''} ${money(p.amount)}`).join(', ');
   const taxable = Number(invoice.subtotal || 0) - Number(invoice.discount || 0);
   const roundOff = Math.round((Number(invoice.grandTotal || 0) - (taxable + Number(invoice.gst || 0))) * 100) / 100;
   return (
@@ -313,6 +354,7 @@ function ThermalInvoice({ invoice, shop, logo, tz, copy, detailed }) {
         {lines.map((l) => (
           <div key={l.barcode} className="py-1.5">
             <div className="flex justify-between font-semibold"><span>{l.name}</span><span>{money(l.total)}</span></div>
+            {backOf[l.barcode] && <div className="font-bold text-red-700">{backOf[l.barcode]}</div>}
             <div className="text-slate-500">{l.barcode} · {l.purity}{l.huid ? ` · HUID ${l.huid}` : ''} · net {l.netWeight} g</div>
           </div>
         ))}
@@ -330,13 +372,14 @@ function ThermalInvoice({ invoice, shop, logo, tz, copy, detailed }) {
         <div className="flex justify-between border-t border-paper-line pt-1 text-base font-extrabold text-ink"><dt>Total</dt><dd>{money(invoice.grandTotal)}</dd></div>
       </dl>
       <div className="mt-3 text-slate-600">Paid by: {pay}</div>
+      {notes.map((n) => <div key={n} className="mt-1 font-semibold text-red-700">{n}</div>)}
     </>
   );
 }
 
 // Invoice and print. A4 or thermal (80 mm). Uses the shop details frozen on the bill, so old bills never change.
 // detailed = the customer's bill link. PAN is never shown there.
-export default function InvoiceView({ invoice, format = 'a4', copy = false, detailed = false }) {
+export default function InvoiceView({ invoice, format = 'a4', copy = false, detailed = false, returns }) {
   // The customer's bill link has no login, so settings can be empty there. Fall back safely.
   const auth = useAuth();
   const settings = auth?.settings || {};
@@ -344,7 +387,7 @@ export default function InvoiceView({ invoice, format = 'a4', copy = false, deta
   const shop = invoice.shop?.name ? invoice.shop : { name: settings.shopName, address: settings.address, phone: settings.phone, gstin: settings.gstin, licenseNo: settings.licenseNo };
   const logo = settings.logo || invoice.shopLogo; // shopLogo comes with the customer's bill link
   const thermal = format === 'thermal';
-  const props = { invoice, shop, logo, tz, copy, detailed };
+  const props = { invoice, shop, logo, tz, copy, detailed, returns: (returns || invoice.returns || []).filter((r) => !r.status || r.status === 'completed') };
 
   return (
     <div id="invoice" className={`relative mx-auto bg-white ${thermal ? 'card max-w-[80mm] p-3 text-xs' : 'max-w-[210mm] p-3 shadow-sm print:p-0 print:shadow-none'}`}
