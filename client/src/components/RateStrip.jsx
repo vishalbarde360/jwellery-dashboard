@@ -26,9 +26,13 @@ function Item({ label, value, est }) {
 // Today's metal rates, always visible at the top of every screen.
 export default function RateStrip() {
   const [rates, setRates] = useState([]);
-  useEffect(() => {
-    api.get('/rates/latest').then((r) => setRates(r.data)).catch(() => {});
-  }, []);
+ useEffect(() => {
+  const load = () => api.get('/rates/latest').then((r) => setRates(r.data)).catch(() => {});
+  load();
+  const t = setInterval(load, 30000);               // dar 30 sec la refresh
+  window.addEventListener('rates-updated', load);   // rate save zalyavar lagech refresh
+  return () => { clearInterval(t); window.removeEventListener('rates-updated', load); };
+}, []);
 
   if (!rates.length) return <span className="text-sm text-slate-500">Today's rates not set</span>;
 
