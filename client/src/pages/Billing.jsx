@@ -25,11 +25,11 @@ const timeNow = () => new Date().toLocaleTimeString('en-IN', { hour: 'numeric', 
 const PAN_RE = /^[A-Z]{5}[0-9]{4}[A-Z]$/;
 const GST_RE = /^[0-9]{2}[A-Z]{5}[0-9]{4}[A-Z][1-9A-Z]Z[0-9A-Z]$/;
 const EMPTY_CUSTOMER = { name: '', phone: '', address: '', pan: '', gstin: '', dob: '' };
+// Hallmark HUID is 6 letters / digits. It is optional; if typed it must be complete.
+const HUID_RE = /^[A-Z0-9]{6}$/;
 
 // WhatsApp always opens in the same named tab, so a second bill reuses the WhatsApp Web tab that is already open.
 const WA_TAB = 'wa_tab';
-// Closes a tab only if it is a blank one we just opened. An existing WhatsApp Web tab is on another site, so the
-// check throws and the tab is left alone.
 const closeIfBlank = (w) => { try { if (w && w.location.href === 'about:blank') w.close(); } catch { /* existing WhatsApp tab: leave it open */ } };
 
 const Pencil = () => <svg width="15" height="15" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2" strokeLinecap="round" strokeLinejoin="round" aria-hidden><path d="M12 20h9" /><path d="M16.5 3.5a2.1 2.1 0 013 3L7 19l-4 1 1-4z" /></svg>;
@@ -42,6 +42,17 @@ const waFor = (cust, inv) => (cust?.phone ? waLink(cust.phone, {
   total: inv?.grandTotal ?? inv?.total ?? '',
   publicUrl: inv?.publicUrl,
 }) : null);
+
+// Line editor helpers: only the values the user really changed are sent to the server.
+const numOk = (v) => String(v ?? '').trim() !== '' && Number(v) >= 0;
+const toNum = (v) => (v === undefined || v === null || String(v).trim() === '' ? undefined : Number(v));
+const diffEd = (ed) => {
+  const b = ed.base;
+  const ch = {};
+  for (const k of ['name', 'netWeight', 'stoneWeight', 'stoneValue']) if (String(ed[k]).trim() !== String(b[k]).trim()) ch[k] = String(ed[k]).trim();
+  if (ed.makingType !== b.makingType || String(ed.makingValue).trim() !== String(b.makingValue).trim()) { ch.makingType = ed.makingType; ch.makingValue = String(ed.makingValue).trim(); }
+  return { ch, priceChanged: String(ed.price).trim() !== String(b.price).trim() };
+};
 
 function Tile({ label, value }) {
   return (
@@ -62,8 +73,10 @@ export default function Billing() {
   const [discMode, setDiscMode] = useState('inr'); // inr | pct
   const [pos, setPos] = useState(''); // buyer's GST state code; empty = same state as the shop (CGST + SGST)
   const [overrides, setOverrides] = useState({}); // barcode -> { price, reason }
-  const [editing, setEditing] = useState(null);   // barcode whose price is being changed
-  const [ov, setOv] = useState({ price: '', reason: '' });
+  const [edits, setEdits] = useState({});         // barcode -> { name, netWeight, stoneWeight, stoneValue, makingType, makingValue, reason }
+  const [huids, setHuids] = useState({});         // barcode -> HUID typed by hand
+  const [editing, setEditing] = useState(null);   // barcode whose line is being edited
+  const [ed, setEd] = useState(null);             // editor form values + base (values when the editor was opened)
   const [customer, setCustomer] = useState(null); // { _id, name, phone, address, pan, gstin, dob }
   const [cq, setCq] = useState('');
   const [found, setFound] = useState([]);
@@ -78,23 +91,35 @@ export default function Billing() {
   const [format, setFormat] = useState('a4');
 
   const overrideList = Object.entries(overrides).map(([barcode, o]) => ({ barcode, price: Number(o.price), reason: o.reason }));
+  const editList = Object.entries(edits).map(([barcode, e]) => ({
+    barcode,
+    name: e.name,
+    netWeight: toNum(e.netWeight),
+    stoneWeight: toNum(e.stoneWeight),
+    stoneValue: toNum(e.stoneValue),
+    makingType: e.makingType,
+    makingValue: toNum(e.makingValue),
+    reason: e.reason,
+  }));
+  const huidList = Object.entries(huids).filter(([c, h]) => h && codes.includes(c)).map(([barcode, huid]) => ({ barcode, huid }));
+  const huidsOk = huidList.every((h) => HUID_RE.test(h.huid));
 
   // The discount sent to the server is always in rupees. In % mode it is worked out from the line totals.
   const linesTotal = quote?.lines?.reduce((s, l) => s + Number(l.price.total || 0), 0) || 0;
   const effDiscount = discMode === 'pct' ? r2((linesTotal * (Number(discount) || 0)) / 100) : Number(discount) || 0;
 
-  // Show the price whenever the tags, discount or a manager's price change moves.
+  // Show the price whenever the tags, discount, line edits or a manager's price change moves.
   useEffect(() => {
     if (!codes.length) { setQuote(null); return; }
     let live = true;
-    api.post('/invoices/preview', { barcodes: codes, discount: effDiscount, overrides: overrideList, placeOfSupply: pos || undefined })
+    api.post('/invoices/preview', { barcodes: codes, discount: effDiscount, overrides: overrideList, lineEdits: editList, placeOfSupply: pos || undefined })
       .then((r) => { if (live) { setQuote(r.data); setQuoteAt(timeNow()); setMsg(null); } })
       .catch((e) => { if (live) { setQuote(null); setMsg({ type: 'err', text: errMsg(e) }); } });
     return () => { live = false; };
-  }, [codes, effDiscount, overrides, pos]); // eslint-disable-line
+  }, [codes, effDiscount, overrides, edits, pos]); // eslint-disable-line
 
   useEffect(() => { if (quote && pays.length === 1) setPays([{ ...pays[0], amount: String(quote.grandTotal) }]); }, [quote?.grandTotal]); // eslint-disable-line
-  useEffect(() => { setConfirming(false); }, [codes, discount, discMode, overrides, pays, customer]);
+  useEffect(() => { setConfirming(false); }, [codes, discount, discMode, overrides, edits, huids, pays, customer]);
 
   useEffect(() => {
     if (!can('customers.read') || cq.trim().length < 2) { setFound([]); return; }
@@ -131,7 +156,7 @@ export default function Billing() {
   const total = quote?.grandTotal ?? 0;
   const paid = pays.reduce((t, p) => t + (Number(p.amount) || 0), 0);
   const left = r2(total - paid);
-  const valid = quote && left === 0 && pays.every((p) => Number(p.amount) > 0) && !saving;
+  const valid = quote && left === 0 && pays.every((p) => Number(p.amount) > 0) && huidsOk && !saving;
 
   // Figures for the summary tiles and breakdown, all worked out from the server's quote.
   const lines = quote?.lines || [];
@@ -142,13 +167,48 @@ export default function Billing() {
   const tax = quote ? Number(quote.cgst || 0) + Number(quote.sgst || 0) + Number(quote.igst || 0) : 0;
   const roundOff = quote ? r2(total - (taxable + tax)) : 0;
 
+  // ---- line editor ----
+  const openEditor = (c, l) => {
+    const stoneW = Math.max(Number(l?.grossWeight) - Number(l?.netWeight), 0);
+    const base = {
+      name: l?.name || '',
+      netWeight: String(l?.netWeight ?? ''),
+      stoneWeight: String(r2(stoneW * 1000) / 1000),
+      stoneValue: String(l?.price?.stones ?? 0),
+      makingType: 'fixed',
+      makingValue: String(r2(Number(l?.price?.making || 0) + Number(l?.price?.wastage || 0))),
+      price: String(l?.price?.subtotal ?? ''),
+    };
+    setEd({ ...base, reason: '', base });
+    setEditing(c);
+  };
+  const applyEditor = (c) => {
+    const { ch, priceChanged } = diffEd(ed);
+    if (Object.keys(ch).length) setEdits({ ...edits, [c]: { ...(edits[c] || {}), ...ch, reason: ed.reason.trim() } });
+    if (priceChanged) setOverrides({ ...overrides, [c]: { price: ed.price, reason: ed.reason.trim() } });
+    setEditing(null);
+  };
+  const undoLine = (c) => {
+    const e = { ...edits }; delete e[c]; setEdits(e);
+    const o = { ...overrides }; delete o[c]; setOverrides(o);
+  };
+  const dropCode = (c) => {
+    setCodes(codes.filter((x) => x !== c));
+    undoLine(c);
+    const h = { ...huids }; delete h[c]; setHuids(h);
+    if (editing === c) setEditing(null);
+  };
+
   const save = async () => {
-    const body = { barcodes: codes, discount: effDiscount, overrides: overrideList, placeOfSupply: pos || undefined, customerId: customer?._id, payments: pays.map((p) => ({ mode: p.mode, amount: Number(p.amount) })) };
+    const body = {
+      barcodes: codes, discount: effDiscount, overrides: overrideList, lineEdits: editList, huids: huidList,
+      placeOfSupply: pos || undefined, customerId: customer?._id,
+      payments: pays.map((p) => ({ mode: p.mode, amount: Number(p.amount) })),
+    };
     const sig = JSON.stringify(body);
     if (keyRef.current.sig !== sig) keyRef.current = { sig, key: newKey() };
 
     // Grab the WhatsApp tab right now, inside the click, so the browser does not block it.
-    // If a tab named wa_tab is already open (WhatsApp Web), it is reused. Walk-in bills skip this.
     const wa = customer?.phone ? window.open('', WA_TAB) : null;
 
     setSaving(true); setMsg(null);
@@ -174,7 +234,7 @@ export default function Billing() {
     w?.focus();
   };
 
-  const reset = () => { setCodes([]); setDiscount(''); setDiscMode('inr'); setPos(''); setOverrides({}); setCustomer(null); setPays([{ mode: 'cash', amount: '' }]); setDone(null); setMsg(null); setConfirming(false); keyRef.current = { sig: '', key: '' }; };
+  const reset = () => { setCodes([]); setDiscount(''); setDiscMode('inr'); setPos(''); setOverrides({}); setEdits({}); setHuids({}); setEditing(null); setCustomer(null); setPays([{ mode: 'cash', amount: '' }]); setDone(null); setMsg(null); setConfirming(false); keyRef.current = { sig: '', key: '' }; };
   const setPay = (i, patch) => setPays(pays.map((x, j) => (j === i ? { ...x, ...patch } : x)));
 
   // Keyboard friendly: F2 = scan field, F9 = review and save, Esc = back out of the confirmation.
@@ -237,42 +297,63 @@ export default function Billing() {
           <div className="flex flex-wrap items-center gap-3 border-b border-[#f0e6d4] p-4">
             <h2 className="font-extrabold" style={{ color: MAROON }}>Billed Ornaments & Articles</h2>
             <span className="rounded-full bg-[#f6ead0] px-3 py-0.5 text-xs font-bold text-[#7a5a12]">{codes.length} piece{codes.length === 1 ? '' : 's'} in tray</span>
-            {codes.length > 0 && <button className={`${btnGhost} ml-auto`} onClick={() => { setCodes([]); setOverrides({}); }}>Clear Tray</button>}
+            {codes.length > 0 && <button className={`${btnGhost} ml-auto`} onClick={() => { setCodes([]); setOverrides({}); setEdits({}); setHuids({}); setEditing(null); }}>Clear Tray</button>}
           </div>
 
           {!codes.length ? (
             <div className="p-8 text-center text-sm text-stone-500">No pieces yet. Scan the first tag to start the bill.</div>
           ) : (
             <div className="overflow-x-auto">
-              <table className="w-full min-w-[760px] text-left text-sm">
+              <table className="w-full min-w-[900px] text-left text-sm">
                 <thead><tr className="border-b border-[#ece2d0] text-[11px] text-stone-500">
-                  {['Item', 'Stone / Enamel', 'Net wt (g)', 'Rate & making', 'Total taxable (₹)', 'Action'].map((h) => <th key={h} className="p-3 font-semibold">{h}</th>)}
+                  {['Item', 'HUID', 'Stone / Enamel', 'Net wt (g)', 'Rate & making', 'Total taxable (₹)', 'Action'].map((h) => <th key={h} className="p-3 font-semibold">{h}</th>)}
                 </tr></thead>
                 <tbody>
                   {codes.map((c) => {
                     const l = lines.find((x) => x.barcode === c);
+                    const touched = !!(edits[c] || overrides[c]);
+                    const h = huids[c] || '';
+                    const st = editing === c && ed ? diffEd(ed) : null;
+                    const fieldsOk = ed && ed.name.trim() && ['netWeight', 'stoneWeight', 'stoneValue', 'makingValue', 'price'].every((k) => numOk(ed[k]));
+                    const canApply = st && fieldsOk && (Object.keys(st.ch).length > 0 || st.priceChanged) && ed.reason.trim();
                     return (
                       <FragmentRow key={c}>
                         <tr className="border-b border-[#f3ebdc] align-top">
-                          <td className="p-3"><div className="font-bold" style={{ color: MAROON }}>{l?.name || c}</div><div className="text-xs text-stone-500">{c}{l && ` · ${l.metal} ${l.purity}`}</div>
+                          <td className="p-3"><div className="font-bold" style={{ color: MAROON }}>{l?.name || c}{touched && <span className="ml-2 rounded bg-[#f6ead0] px-1.5 py-0.5 text-[10px] font-bold text-[#7a5a12]">Edited</span>}</div><div className="text-xs text-stone-500">{c}{l && ` · ${l.metal} ${l.purity}`}</div>
                             {l?.price.overridden && <div className="mt-1 text-[11px] font-semibold text-[#7a5a12]">Price changed from {money(l.price.originalSubtotal)} to {money(l.price.subtotal)}: {l.price.overrideReason}</div>}</td>
+                          <td className="p-3">
+                            <input aria-label={`HUID for ${c}`} className={`${input} !w-28 font-mono uppercase tracking-wider`} maxLength={6} placeholder="HUID" value={h}
+                              onChange={(e) => setHuids({ ...huids, [c]: e.target.value.toUpperCase().replace(/[^A-Z0-9]/g, '') })} />
+                            {h && !HUID_RE.test(h) && <div className="mt-1 text-[10px] font-semibold text-red-700">6 characters</div>}
+                          </td>
                           <td className="p-3">{l ? <><div className="font-semibold">{Math.max(Number(l.grossWeight) - Number(l.netWeight), 0).toFixed(3)} g</div><div className="text-xs text-stone-500">Stones {money(l.price.stones)}</div></> : '…'}</td>
                           <td className="p-3">{l ? <><div className="font-bold">{Number(l.netWeight).toFixed(3)} g</div><div className="text-xs text-[#7a5a12]">Metal: {money(l.price.metalValue)}</div></> : '…'}</td>
                           <td className="p-3">{l ? <><div className="font-bold">{money(Number(l.price.making || 0) + Number(l.price.wastage || 0))}</div><div className="text-xs text-stone-500">{l.ratePerGram ? `@ ${money(l.ratePerGram)}/g` : 'Fixed price'}{l.price.fixedPrice > 0 && ` + fixed ${money(l.price.fixedPrice)}`}</div></> : '…'}</td>
                           <td className="p-3 text-base font-extrabold" style={{ color: MAROON }}>{l ? money(l.price.total) : '…'}</td>
                           <td className="p-3"><div className="flex items-center gap-3 text-stone-500">
-                            {can('price.override') && (overrides[c]
-                              ? <button className="text-xs font-semibold underline" onClick={() => { const n = { ...overrides }; delete n[c]; setOverrides(n); }}>Undo price</button>
-                              : <button aria-label="Change price" title="Change price" className="hover:text-[#4a1424]" onClick={() => { setEditing(c); setOv({ price: String(l?.price.subtotal ?? ''), reason: '' }); }}><Pencil /></button>)}
-                            <button aria-label="Remove piece" title="Remove" className="hover:text-red-700" onClick={() => { setCodes(codes.filter((x) => x !== c)); const n = { ...overrides }; delete n[c]; setOverrides(n); }}><Trash /></button>
+                            {can('price.override') && <button aria-label="Edit line" title="Edit this line" className="hover:text-[#4a1424]" onClick={() => openEditor(c, l)}><Pencil /></button>}
+                            {can('price.override') && touched && <button className="text-xs font-semibold underline" onClick={() => undoLine(c)}>Undo edits</button>}
+                            <button aria-label="Remove piece" title="Remove" className="hover:text-red-700" onClick={() => dropCode(c)}><Trash /></button>
                           </div></td>
                         </tr>
-                        {editing === c && (
-                          <tr className="border-b border-[#f3ebdc] bg-[#fbf1d8]/60"><td colSpan={6} className="p-3">
-                            <div className="flex flex-wrap items-end gap-2">
-                              <div><label className={lab} htmlFor="op">New price before tax (₹)</label><input id="op" className={`${input} !w-40`} inputMode="decimal" value={ov.price} onChange={(e) => setOv({ ...ov, price: e.target.value })} /></div>
-                              <div className="min-w-[12rem] flex-1"><label className={lab} htmlFor="or">Reason (kept in the audit log)</label><input id="or" className={input} value={ov.reason} onChange={(e) => setOv({ ...ov, reason: e.target.value })} /></div>
-                              <button className={btnMain} style={{ background: MAROON }} disabled={!ov.reason.trim() || !(Number(ov.price) >= 0) || ov.price === ''} onClick={() => { setOverrides({ ...overrides, [c]: ov }); setEditing(null); }}>Apply</button>
+                        {editing === c && ed && (
+                          <tr className="border-b border-[#f3ebdc] bg-[#fbf1d8]/60"><td colSpan={7} className="p-3">
+                            <div className="grid gap-3 md:grid-cols-4">
+                              <div className="md:col-span-2"><label className={lab} htmlFor="e-name">Item name</label><input id="e-name" className={input} value={ed.name} onChange={(e) => setEd({ ...ed, name: e.target.value })} /></div>
+                              <div><label className={lab} htmlFor="e-net">Net weight (g)</label><input id="e-net" className={input} inputMode="decimal" value={ed.netWeight} onChange={(e) => setEd({ ...ed, netWeight: e.target.value })} /></div>
+                              <div><label className={lab} htmlFor="e-sw">Stone weight (g)</label><input id="e-sw" className={input} inputMode="decimal" value={ed.stoneWeight} onChange={(e) => setEd({ ...ed, stoneWeight: e.target.value })} /></div>
+                              <div><label className={lab} htmlFor="e-sv">Stone value (₹)</label><input id="e-sv" className={input} inputMode="decimal" value={ed.stoneValue} onChange={(e) => setEd({ ...ed, stoneValue: e.target.value })} /></div>
+                              <div><label className={lab} htmlFor="e-mk">Making charge</label>
+                                <div className="flex gap-1">
+                                  <select aria-label="Making type" className={`${input} !w-28`} value={ed.makingType} onChange={(e) => setEd({ ...ed, makingType: e.target.value })}><option value="fixed">fixed ₹</option><option value="percent">percent</option><option value="per_gram">per gram</option></select>
+                                  <input id="e-mk" className={input} inputMode="decimal" value={ed.makingValue} onChange={(e) => setEd({ ...ed, makingValue: e.target.value })} />
+                                </div></div>
+                              <div><label className={lab} htmlFor="e-pr">Price before tax (₹)</label><input id="e-pr" className={input} inputMode="decimal" value={ed.price} onChange={(e) => setEd({ ...ed, price: e.target.value })} /></div>
+                              <div className="md:col-span-2"><label className={lab} htmlFor="e-rs">Reason (kept in the audit log)</label><input id="e-rs" className={input} value={ed.reason} onChange={(e) => setEd({ ...ed, reason: e.target.value })} /></div>
+                            </div>
+                            <p className="mt-2 text-[11px] text-stone-500">Only the values you change are applied. If you change the weight or making, the price is worked out again. A price typed in "Price before tax" replaces the worked-out price.</p>
+                            <div className="mt-3 flex gap-2">
+                              <button className={btnMain} style={{ background: MAROON }} disabled={!canApply} onClick={() => applyEditor(c)}>Apply</button>
                               <button className={btnGhost} onClick={() => setEditing(null)}>Cancel</button>
                             </div>
                           </td></tr>
