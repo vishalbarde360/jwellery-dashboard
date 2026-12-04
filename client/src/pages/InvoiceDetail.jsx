@@ -41,9 +41,10 @@ export default function InvoiceDetail() {
       {tab === 'print' ? (
         <div className="space-y-4">
           <div className="flex flex-wrap items-center gap-3 print:hidden"><FormatToggle value={format} onChange={setFormat} /><button className="btn-primary" onClick={reprint}>Reprint (marked as copy)</button></div>
-          <InvoiceView invoice={inv} format={format} copy />
+          <InvoiceView invoice={inv} format={format} copy returns={returns} />
         </div>
       ) : (<>
+        {inv.exchangeOf?.invoiceNo && <div className="rounded-md bg-gold-soft/60 p-3 text-sm font-semibold text-gold-deep">This bill was made by exchange against <Link className="underline" to={`/invoices/no/${inv.exchangeOf.invoiceNo}`}>{inv.exchangeOf.invoiceNo}</Link> ({inv.exchangeOf.returnNo}).</div>}
         <section className="card grid gap-4 p-4 text-sm md:grid-cols-4">
           <div><div className="text-slate-500">Date</div><b>{fmtDateTime(inv.createdAt, tz)}</b></div>
           <div><div className="text-slate-500">Customer</div><b>{inv.customer?.name || 'Walk-in'}</b> {inv.customer?.phone}</div>
@@ -80,7 +81,7 @@ export default function InvoiceDetail() {
               <div className="flex justify-between border-t border-paper-line pt-1 font-extrabold"><dt>Total</dt><dd>{money(inv.grandTotal)}</dd></div>
             </dl>
             <h3 className="mb-1 mt-4 font-bold">Payments</h3>
-            <ul>{inv.payments.map((p, i) => <li key={i} className="flex justify-between"><span className="capitalize">{p.mode === 'bank' ? 'Bank transfer' : p.mode}</span><span>{money(p.amount)}</span></li>)}</ul>
+            <ul>{inv.payments.map((p, i) => <li key={i} className="flex justify-between"><span className="capitalize">{p.mode === 'bank' ? 'Bank transfer' : p.mode === 'exchange' ? `Exchange (${p.ref || ''})` : p.mode}</span><span>{money(p.amount)}</span></li>)}</ul>
           </section>
           <section className="card p-4 text-sm">
             <h2 className="mb-2 font-extrabold text-ink">Price changes</h2>
@@ -91,7 +92,7 @@ export default function InvoiceDetail() {
         <section className="space-y-2">
           <h2 className="text-lg font-extrabold text-ink">Returns against this bill</h2>
           <Table head={['Return', 'Pieces', 'Value', 'Type', 'Status']} min={560}>
-            {returns.map((r) => <tr key={r._id} className="border-b border-paper-line"><td className="p-3 font-semibold"><Link className="text-ink-500 underline" to="/returns">{r.returnNo}</Link></td><td className="p-3">{r.lines.map((l) => l.barcode).join(', ')}</td><td className="p-3">{money(r.total)}</td><td className="p-3">{r.settlement === 'credit_note' ? `Credit note ${r.creditNoteNo || ''}` : `Refund (${r.refundMode})`}</td><td className="p-3 capitalize">{r.status}</td></tr>)}
+            {returns.map((r) => <tr key={r._id} className="border-b border-paper-line"><td className="p-3 font-semibold"><Link className="text-ink-500 underline" to="/returns">{r.returnNo}</Link></td><td className="p-3">{r.lines.map((l) => l.barcode).join(', ')}</td><td className="p-3">{money(r.total)}</td><td className="p-3">{r.settlement === 'exchange' ? (r.exchange?.invoiceNo ? <>Exchange → <Link className="font-semibold underline" to={`/invoices/no/${r.exchange.invoiceNo}`}>{r.exchange.invoiceNo}</Link></> : 'Exchange') : r.settlement === 'credit_note' ? `Credit note ${r.creditNoteNo || ''}` : `Refund (${r.refundMode})`}</td><td className="p-3 capitalize">{r.status}</td></tr>)}
             {!returns.length && <tr><td className="p-4 text-slate-500" colSpan={5}>No returns.</td></tr>}
           </Table>
         </section>
