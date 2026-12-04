@@ -260,7 +260,7 @@ function A4Invoice({ invoice, shop, logo, tz, copy, detailed, returns }) {
 
         {/* Items: vertical lines only, tall body, totals row at the bottom */}
         <div className="relative">
-          {logo && <img src={logo} alt="" aria-hidden className="pointer-events-none absolute left-1/2 top-1/2 h-40 w-40 -translate-x-1/2 -translate-y-1/2 object-contain opacity-[0.07]" />}
+          {logo && <img src={logo} alt="" aria-hidden className="pointer-events-none absolute left-1/2 top-1/2 h-20 w-20 -translate-x-1/2 -translate-y-1/2 object-contain opacity-[0.07]" />}
           <table className="relative w-full border-collapse">
             <colgroup>
               <col style={{ width: '9%' }} /><col style={{ width: '33%' }} /><col style={{ width: '15%' }} />
@@ -292,8 +292,8 @@ function A4Invoice({ invoice, shop, logo, tz, copy, detailed, returns }) {
                   <td className={`${td} text-right`} style={vline}>{n2(taxableOf(l))}</td>
                 </tr>
               ))}
-              {/* Blank space so the table is always the same height, like the printed bill */}
-              <tr style={{ height: `${Math.max(150, 260 - lines.length * 20)}px` }}>
+              {/* Small gap under the pieces. It shrinks as pieces are added, so the bill only grows as much as needed. */}
+              <tr style={{ height: `${Math.max(14, 60 - lines.length * 20)}px` }}>
                 <td /><td style={vline} /><td style={vline} /><td style={vline} /><td style={vline} /><td style={vline} /><td style={vline} />
               </tr>
               <tr className="font-bold" style={{ borderTop: B, borderBottom: B, background: '#fbf3df' }}>
