@@ -1,4 +1,4 @@
-const cheerio = require('cheerio');
+import * as cheerio from 'cheerio';
 
 const URL = 'https://allindiabullion.com/gold-rate/maharashtra/nagpur';
 const CACHE_MS = 60 * 1000;
@@ -40,7 +40,7 @@ function parse(html) {
   return { rates, updatedAt, source: 'AIB Nagpur' };
 }
 
-async function getRates() {
+export async function getRates() {
   const now = Date.now();
   if (cache.data && now - cache.fetchedAt < CACHE_MS) {
     return { ...cache.data, stale: false };
@@ -55,5 +55,3 @@ async function getRates() {
     throw err;
   }
 }
-
-module.exports = { getRates };
