@@ -5,7 +5,7 @@ const s = new mongoose.Schema(
   {
     name: { type: String, required: true, trim: true },
     phone: { type: String, required: true, trim: true },
-    address: { type: String, trim: true },
+    address: { type: String, trim: true,required: true },
     pan: {
       type: String,
       trim: true,
@@ -23,6 +23,7 @@ const s = new mongoose.Schema(
     dob: {
       type: Date,
       default: undefined,
+      required: true,
       validate: { validator: (d) => !d || d <= new Date(), message: 'Date of birth cannot be in the future' },
     },
     note: String,
