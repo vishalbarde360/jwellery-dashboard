@@ -79,7 +79,15 @@ router.get('/:id', need('customers.read'), async (req, res) => {
     .select('invoiceNo createdAt grandTotal status lines.name lines.barcode').lean();
   res.json({ customer, invoices, totalSpent: invoices.filter((i) => i.status === 'paid').reduce((t, i) => t + i.grandTotal, 0) });
 });
-
+router.delete('/:id', async (req, res) => {
+  const hasBills = await Invoice.exists({ customer: req.params.id });
+  if (hasBills) {
+    return res.status(409).json({ message: 'This customer has bills, so it cannot be deleted.' });
+  }
+  const c = await Customer.findByIdAndDelete(req.params.id);
+  if (!c) return res.status(404).json({ message: 'Customer not found' });
+  res.json({ ok: true });
+});
 router.patch('/:id', need('customers.write'), async (req, res, next) => {
   try {
     const before = await Customer.findById(req.params.id).lean();
