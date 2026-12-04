@@ -17,7 +17,6 @@ import userRoutes from './routes/users.js';
 import metaRoutes from './routes/meta.js';
 import productRoutes from './routes/products.js';
 
-const aibRatesRouter = require('./routes/aibRates');
 import invoiceRoutes from './routes/invoices.js';
 import supplierRoutes from './routes/suppliers.js';
 import purchaseRoutes from './routes/purchases.js';
@@ -30,6 +29,7 @@ import reportRoutes from './routes/reports.js';
 import systemRoutes from './routes/system.js';
 import pricingRoutes from './routes/pricing.js';
 import publicBillRoutes from './routes/publicBill.js';
+import aibRatesRouter from './routes/aibRates.js';
 import { backupAndVerify } from './backup/backup.js';
 import { audit } from './utils/audit.js';
 
