@@ -42,13 +42,23 @@ const waFor = (cust, inv) => (cust?.phone ? waLink(cust.phone, {
   publicUrl: inv?.publicUrl,
 }) : null);
 
+// Purity choices in the line editor (same as Register Product).
+const PURITY_OPTS = {
+  gold: [['24K', '24K'], ['22K', '22K'], ['20K', '20K'], ['18K', '18K'], ['14K', '14K']],
+  silver: [['60', 'S 60'], ['70', 'S 70'], ['91', 'S 91'], ['925', 'S 92.5'], ['999', 'S 99.9']],
+};
+const purityChoices = (metal, current) => {
+  const o = PURITY_OPTS[metal] || [];
+  return !current || o.some(([v]) => v === current) ? o : [[current, current], ...o];
+};
+
 // Line editor helpers: only the values the user really changed are sent to the server.
 const numOk = (v) => String(v ?? '').trim() !== '' && Number(v) >= 0;
 const toNum = (v) => (v === undefined || v === null || String(v).trim() === '' ? undefined : Number(v));
 const diffEd = (ed) => {
   const b = ed.base;
   const ch = {};
-  for (const k of ['name', 'netWeight', 'stoneWeight', 'stoneValue']) if (String(ed[k]).trim() !== String(b[k]).trim()) ch[k] = String(ed[k]).trim();
+  for (const k of ['name', 'purity', 'netWeight', 'stoneWeight', 'stoneValue']) if (String(ed[k]).trim() !== String(b[k]).trim()) ch[k] = String(ed[k]).trim();
   if (ed.makingType !== b.makingType || String(ed.makingValue).trim() !== String(b.makingValue).trim()) { ch.makingType = ed.makingType; ch.makingValue = String(ed.makingValue).trim(); }
   return { ch, priceChanged: String(ed.price).trim() !== String(b.price).trim() };
 };
@@ -95,6 +105,7 @@ export default function Billing() {
   const editList = Object.entries(edits).map(([barcode, e]) => ({
     barcode,
     name: e.name,
+    purity: e.purity || undefined,
     netWeight: toNum(e.netWeight),
     stoneWeight: toNum(e.stoneWeight),
     stoneValue: toNum(e.stoneValue),
@@ -176,6 +187,8 @@ export default function Billing() {
     const stoneW = Math.max(Number(l?.grossWeight) - Number(l?.netWeight), 0);
     const base = {
       name: l?.name || '',
+      metal: l?.metal || '',
+      purity: l?.purity || '',
       netWeight: String(l?.netWeight ?? ''),
       stoneWeight: String(r2(stoneW * 1000) / 1000),
       stoneValue: String(l?.price?.stones ?? 0),
@@ -354,6 +367,12 @@ export default function Billing() {
                             <div className="sticky left-0 p-3" style={{ width: wrapRef.current?.clientWidth || undefined }}>
                               <div className="grid gap-3 md:grid-cols-4">
                                 <div className="md:col-span-2"><label className={lab} htmlFor="e-name">Item name</label><input id="e-name" className={input} value={ed.name} onChange={(e) => setEd({ ...ed, name: e.target.value })} /></div>
+                                {ed.metal !== 'artificial' && (PURITY_OPTS[ed.metal] || ed.purity) && (
+                                  <div><label className={lab} htmlFor="e-pu">Purity</label>
+                                    <select id="e-pu" className={input} value={ed.purity} onChange={(e) => setEd({ ...ed, purity: e.target.value })}>
+                                      {purityChoices(ed.metal, ed.base.purity).map(([v, t]) => <option key={v} value={v}>{t}</option>)}
+                                    </select></div>
+                                )}
                                 <div><label className={lab} htmlFor="e-net">Net weight (g)</label><input id="e-net" className={input} inputMode="decimal" value={ed.netWeight} onChange={(e) => setEd({ ...ed, netWeight: e.target.value })} /></div>
                                 <div><label className={lab} htmlFor="e-sw">Stone weight (g)</label><input id="e-sw" className={input} inputMode="decimal" value={ed.stoneWeight} onChange={(e) => setEd({ ...ed, stoneWeight: e.target.value })} /></div>
                                 <div><label className={lab} htmlFor="e-sv">Stone value (₹)</label><input id="e-sv" className={input} inputMode="decimal" value={ed.stoneValue} onChange={(e) => setEd({ ...ed, stoneValue: e.target.value })} /></div>
