@@ -212,7 +212,7 @@ export default function Inventory() {
           <div className="grid gap-3 md:grid-cols-[2fr_1fr_1fr_1fr_1fr]">
             <div><label className={lab} htmlFor="fq">Search</label><input id="fq" className={input} placeholder="Scan barcode, name or SKU" value={get('q')} onChange={(e) => setParam('q', e.target.value)} /></div>
             <div><label className={lab} htmlFor="fs">Status</label><select id="fs" className={input} value={get('status')} onChange={(e) => setParam('status', e.target.value)}><option value="">All</option>{Object.entries(STATUS).map(([k, s]) => <option key={k} value={k}>{s.label}</option>)}</select></div>
-            <div><label className={lab} htmlFor="fm">Metal</label><select id="fm" className={input} value={get('metal')} onChange={(e) => setParam('metal', e.target.value)}><option value="">All</option>{['gold', 'silver', 'platinum', 'diamond', 'other'].map((m) => <option key={m}>{m}</option>)}</select></div>
+            <div><label className={lab} htmlFor="fm">Metal</label><select id="fm" className={input} value={get('metal')} onChange={(e) => setParam('metal', e.target.value)}><option value="">All</option>{['gold', 'silver', 'diamond', 'other'].map((m) => <option key={m}>{m}</option>)}</select></div>
             <div><label className={lab} htmlFor="fp">Purity</label><input id="fp" className={input} placeholder="22K" value={get('purity')} onChange={(e) => setParam('purity', e.target.value)} /></div>
             <div><label className={lab} htmlFor="fc">Category</label><select id="fc" className={input} value={get('category')} onChange={(e) => setParam('category', e.target.value)}><option value="">All</option>{cats.map((c) => <option key={c.key} value={c.key}>{c.label}</option>)}</select></div>
           </div>
