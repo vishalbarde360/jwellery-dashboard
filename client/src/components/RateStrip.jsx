@@ -2,7 +2,8 @@ import { useEffect, useState } from 'react';
 import api from '../api';
 
 // Kontye karat ticker madhe dakhvaychet. Badalaych asel tar fakt hi line badla.
-const KARATS = [22, 20, 18, 14, 9];
+
+const KARATS = Array.from({ length: 14 }, (_, i) => 22 - i); // 22,21,20,...,9
 // Sagle 22 te 9 pahije tar: const KARATS = Array.from({ length: 14 }, (_, i) => 22 - i);
 
 // "22K" / 22 / "22" -> 22
