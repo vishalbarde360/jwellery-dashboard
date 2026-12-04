@@ -10,6 +10,7 @@ router.use(protect);
 router.get('/latest', need('rates.read'), async (_req, res) => {
   res.json(
     await Rate.aggregate([
+      { $match: { metal: { $ne: 'platinum' } } }, // the shop does not deal in platinum
       { $sort: { createdAt: -1 } },
       { $group: { _id: { metal: '$metal', purity: '$purity' }, perGram: { $first: '$perGram' }, at: { $first: '$createdAt' } } },
     ])
@@ -17,7 +18,7 @@ router.get('/latest', need('rates.read'), async (_req, res) => {
 });
 
 router.get('/history', need('rates.read'), async (_req, res) => {
-  res.json(await Rate.find().sort({ createdAt: -1 }).limit(100).populate('setBy', 'name').lean());
+  res.json(await Rate.find({ metal: { $ne: 'platinum' } }).sort({ createdAt: -1 }).limit(100).populate('setBy', 'name').lean());
 });
 
 // CONTROLLED RATE UPDATE: every change is audited (old rate, new rate, who). A move bigger than the shop's limit
@@ -26,6 +27,7 @@ router.post('/', need('rates.write'), async (req, res) => {
   const { metal, purity } = req.body;
   const perGram = Number(req.body.perGram);
   if (!metal || !purity || !(perGram > 0)) return res.status(400).json({ message: 'Metal, purity and a rate above 0 are required' });
+  if (String(metal).toLowerCase() === 'platinum') return res.status(400).json({ message: 'Platinum is not used in this shop' });
 
   const prev = await Rate.findOne({ metal, purity }).sort({ createdAt: -1 }).lean();
   const limit = (await Setting.findOne().lean())?.maxRateChangePercent ?? 10;
