@@ -11,14 +11,12 @@ const PURITY_OPTS = {
   silver: [['60', 'S 60 Stamp'], ['70', 'S 70 Stamp'], ['91', 'S 91 Stamp'], ['925', 'S 92.5 Sterling Silver'], ['999', 'S 99.99 Silver']],
 };
 const DEFAULT_PURITY = { gold: '22K', silver: '925', artificial: '' };
-const PURCHASE_TYPES = [['fresh', 'Fresh stock'], ['old_gold', 'Old gold / exchange'], ['job_work', 'Job work']];
 const MAX_QTY = 500;
 
 const blankLine = () => ({ metal: 'gold', name: '', purity: DEFAULT_PURITY.gold, grossWeight: '', netWeight: '', costPrice: '', quantity: '1' });
 const blankSup = { name: '', phone: '', address: '' };
 // Local date (not UTC), so the date is right in India before 5:30 am too.
 const today = () => { const d = new Date(); return new Date(d.getTime() - d.getTimezoneOffset() * 60000).toISOString().slice(0, 10); };
-const typeLabel = (k) => (PURCHASE_TYPES.find(([v]) => v === k) || [k, k || ''])[1];
 const supPhone = (s) => s?.phone || s?.contact || s?.mobile || '';
 const fmtDate = (d) => (d ? new Date(d).toLocaleDateString('en-IN', { day: '2-digit', month: 'short', year: 'numeric' }) : '');
 const qtyOf = (l) => Math.max(parseInt(l.quantity, 10) || 1, 1); // old drafts have no quantity: one piece
@@ -39,7 +37,6 @@ export default function Purchases() {
   const [newSup, setNewSup] = useState(null); // { name, phone } while the "new supplier" form is open
   const [invoiceNo, setInvoiceNo] = useState('');
   const [purchaseDate, setPurchaseDate] = useState(today());
-  const [purchaseType, setPurchaseType] = useState('fresh');
   const [lines, setLines] = useState([blankLine()]);
   const [checking, setChecking] = useState(null); // purchase being received
   const [pieces, setPieces] = useState([]); // one row per physical piece
@@ -124,8 +121,8 @@ export default function Purchases() {
         costPrice: l.costPrice === '' ? 0 : Number(l.costPrice),
         quantity: Number(l.quantity),
       }));
-      await api.post('/purchases', { supplierId, invoiceNo: invoiceNo.trim(), purchaseDate, purchaseType, lines: body });
-      setLines([blankLine()]); setInvoiceNo(''); setPurchaseDate(today()); setPurchaseType('fresh');
+      await api.post('/purchases', { supplierId, invoiceNo: invoiceNo.trim(), purchaseDate, lines: body });
+      setLines([blankLine()]); setInvoiceNo(''); setPurchaseDate(today());
       setMsg({ type: 'ok', text: 'Draft saved. It does not add stock until the goods are checked and confirmed.' }); load();
     } catch (x) { setMsg({ type: 'err', text: errMsg(x) }); }
     finally { setBusy(false); }
@@ -274,15 +271,11 @@ export default function Purchases() {
           {/* ───── Step 2: purchase details and pieces ───── */}
           <form onSubmit={saveDraft} className="card space-y-3 p-4">
             <h2 className="font-extrabold text-ink">New draft purchase</h2>
-            <div className="grid gap-3 md:grid-cols-3">
+            <div className="grid gap-3 md:grid-cols-2">
               <div><label className="label" htmlFor="inv">Invoice number</label>
                 <input id="inv" required className="input" value={invoiceNo} onChange={(e) => setInvoiceNo(e.target.value)} /></div>
               <div><label className="label" htmlFor="pd">Date</label>
                 <input id="pd" type="date" required className="input" max={today()} value={purchaseDate} onChange={(e) => setPurchaseDate(e.target.value)} /></div>
-              <div><label className="label" htmlFor="pt">Purchase type</label>
-                <select id="pt" className="input" value={purchaseType} onChange={(e) => setPurchaseType(e.target.value)}>
-                  {PURCHASE_TYPES.map(([k, l]) => <option key={k} value={k}>{l}</option>)}
-                </select></div>
             </div>
 
             <datalist id="product-names">{productNames.map((n) => <option key={n} value={n} />)}</datalist>
@@ -337,13 +330,12 @@ export default function Purchases() {
         </>
       )}
 
-      <Table head={['Purchase', 'Date', 'Invoice', 'Type', 'Supplier', 'Pieces', 'Cost', 'Status', '']}>
+      <Table head={['Purchase', 'Date', 'Invoice', 'Supplier', 'Pieces', 'Cost', 'Status', '']}>
         {list.map((p) => (
           <tr key={p._id} className="border-b border-paper-line">
             <td className="p-3 font-semibold">{p.purchaseNo}</td>
             <td className="p-3">{fmtDate(p.purchaseDate || p.createdAt)}</td>
             <td className="p-3">{p.invoiceNo || ''}</td>
-            <td className="p-3">{typeLabel(p.purchaseType)}</td>
             <td className="p-3">{p.supplier?.name}{supPhone(p.supplier) && <div className="text-xs text-slate-500">{supPhone(p.supplier)}</div>}</td>
             <td className="p-3">{pieceCount(p)}</td>
             <td className="p-3">{money(p.totalCost)}</td>
@@ -354,7 +346,7 @@ export default function Purchases() {
             </td>
           </tr>
         ))}
-        {!list.length && <tr><td className="p-4 text-slate-500" colSpan={9}>No purchases yet.</td></tr>}
+        {!list.length && <tr><td className="p-4 text-slate-500" colSpan={8}>No purchases yet.</td></tr>}
       </Table>
     </div>
   );
