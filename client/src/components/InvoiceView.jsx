@@ -33,8 +33,6 @@ export function amountInWords(amount) {
 }
 
 /* ───────────────────────── A4 tax invoice (same layout as the shop's printed bill) ───────────────────────── */
-// Printed at the very top of the bill. Change the city to your own.
-const JURISDICTION = 'SUBJECT TO LOCAL JURISDICTION';
 const BROWN = '#3b2414';
 const GOLD_TEXT = '#f4c95d';
 
@@ -118,8 +116,8 @@ function A4Invoice({ invoice, shop, logo, tz, copy, detailed }) {
     .map((m) => [m, (invoice.payments || []).filter((p) => p.mode === m).reduce((t, p) => t + Number(p.amount || 0), 0)])
     .filter(([, v]) => v > 0);
 
-  const B = '1px solid #1f1f1f';
-  const th = 'px-1 py-1 text-center align-middle text-[10.5px] font-normal leading-tight';
+  const B = '1px solid #7a5530';
+  const th = 'px-1 py-1 text-center align-middle text-[10.5px] font-bold leading-tight';
   const td = 'px-1.5 py-0.5 align-top';
   const vline = { borderLeft: B };
   const info = (k, v, w = 'w-[68px]') => (
@@ -130,16 +128,31 @@ function A4Invoice({ invoice, shop, logo, tz, copy, detailed }) {
     <div className="font-sans text-[11px] leading-snug text-black">
       {/* ───── Header banner ───── */}
       <div className="relative overflow-hidden px-4 pb-2 pt-1.5"
-        style={{ background: `radial-gradient(ellipse at 50% 40%, #6b4423 0%, ${BROWN} 55%, #1e120a 100%)`, color: '#fff' }}>
-        <div className="text-center text-[11px] font-bold tracking-wide">{JURISDICTION}</div>
-        <div className="text-center text-[10px]">|| श्री ||</div>
+        style={{
+          background: `repeating-linear-gradient(45deg, rgba(255,215,130,.035) 0 2px, transparent 2px 9px), radial-gradient(ellipse at 50% 40%, #74491f 0%, ${BROWN} 55%, #1a0f07 100%)`,
+          color: '#fff', borderTop: `3px double ${GOLD_TEXT}`, borderBottom: `3px double ${GOLD_TEXT}`,
+        }}>
+        <div className="text-center text-[10px] tracking-[0.25em]" style={{ color: GOLD_TEXT }}>❖ || श्री || ❖</div>
         <div className="flex items-center justify-between gap-3">
           <div className="flex w-40 shrink-0 justify-start">
             <OptionalImg src="/bill-left.png" className="h-20 w-36 object-contain" fallback={<NecklaceArt className="h-20 w-32 drop-shadow-[0_2px_3px_rgba(0,0,0,.6)]" />} />
           </div>
-          <div className="mt-1 min-w-0 flex-1 whitespace-nowrap text-center text-[36px] font-black leading-tight tracking-wide"
-            style={{ color: GOLD_TEXT, textShadow: '0 2px 0 #7a4a12, 0 3px 6px rgba(0,0,0,.6)', fontFamily: '"Noto Serif Devanagari", Georgia, serif' }}>
-            {name}
+          <div className="mt-1 min-w-0 flex-1 text-center">
+            <div className="whitespace-nowrap text-[36px] font-black leading-tight tracking-wide"
+              style={{
+                background: 'linear-gradient(180deg, #fff6cf 0%, #f4c95d 45%, #c98b1f 70%, #f7dc8a 100%)',
+                WebkitBackgroundClip: 'text', backgroundClip: 'text', color: 'transparent',
+                filter: 'drop-shadow(0 2px 0 #5a3309) drop-shadow(0 3px 4px rgba(0,0,0,.55))',
+                fontFamily: '"Noto Serif Devanagari", Georgia, serif',
+              }}>
+              {name}
+            </div>
+            {/* gold ornament line under the name */}
+            <div className="mx-auto mt-0.5 flex w-3/4 items-center gap-2" aria-hidden>
+              <span className="h-px flex-1" style={{ background: `linear-gradient(90deg, transparent, ${GOLD_TEXT})` }} />
+              <span className="text-[9px]" style={{ color: GOLD_TEXT }}>◆</span>
+              <span className="h-px flex-1" style={{ background: `linear-gradient(90deg, ${GOLD_TEXT}, transparent)` }} />
+            </div>
           </div>
           <div className="flex w-40 shrink-0 items-center justify-end gap-2 pr-1">
             <LogoBadge logo={logo} name={shop.name || 'Avira Jewellers'} />
@@ -147,7 +160,7 @@ function A4Invoice({ invoice, shop, logo, tz, copy, detailed }) {
           </div>
         </div>
         <div className="mt-1 flex items-end justify-between gap-3 text-[11px]">
-          <div className="w-44 font-bold">{shop.phone && <>☎ {shop.phone}</>}</div>
+          <div className="w-44 font-bold">{shop.phone && <span className="rounded-full px-2 py-0.5" style={{ border: `1px solid ${GOLD_TEXT}` }}>☎ {shop.phone}</span>}</div>
           <div className="flex-1 text-center font-semibold">{shop.address}</div>
           <div className="w-44 break-all text-right text-[9px] leading-tight">
             {shop.licenseNo && <div>Lic No : {shop.licenseNo}</div>}
@@ -158,9 +171,9 @@ function A4Invoice({ invoice, shop, logo, tz, copy, detailed }) {
       </div>
 
       {/* ───── Bill body: one bordered box like the printed bill ───── */}
-      <div className="relative mt-2" style={{ border: B }}>
+      <div className="relative mt-2 overflow-hidden rounded-sm" style={{ border: '1.5px solid #7a5530' }}>
         {/* Customer and invoice details */}
-        <div className="flex justify-between px-2 py-1.5" style={{ borderBottom: B }}>
+        <div className="flex justify-between px-2 py-1.5" style={{ borderBottom: B, background: '#fdf8ee' }}>
           <div className="space-y-px">
             {info('Name', <b>{(cust.name || 'Walk-in customer').toUpperCase()}</b>)}
             {info('Address', (cust.address || '').toUpperCase())}
@@ -170,7 +183,7 @@ function A4Invoice({ invoice, shop, logo, tz, copy, detailed }) {
             {info('GST No', cust.gstin || 'NA')}
           </div>
           <div className="w-[270px] space-y-px">
-            <div className="pl-14 text-[12px] font-bold">TAX INVOICE</div>
+            <div className="mb-1 ml-12 inline-block rounded-full px-3 py-0.5 text-[11px] font-bold tracking-[0.15em]" style={{ background: BROWN, color: GOLD_TEXT }}>TAX INVOICE</div>
             {info('GSTN No.', <b>{shop.gstin}</b>, 'w-[80px]')}
             {info('H.M.Lic. No', <b>{shop.licenseNo}</b>, 'w-[80px]')}
             {info('Invoice No.', <b>{invoice.invoiceNo}</b>, 'w-[80px]')}
@@ -187,7 +200,7 @@ function A4Invoice({ invoice, shop, logo, tz, copy, detailed }) {
               <col style={{ width: '9%' }} /><col style={{ width: '6%' }} /><col style={{ width: '12%' }} /><col style={{ width: '16%' }} />
             </colgroup>
             <thead>
-              <tr style={{ borderBottom: B }}>
+              <tr style={{ borderBottom: B, background: 'linear-gradient(180deg, #fbefcf, #f1dca5)', color: '#4a2c12' }}>
                 <th className={`${th} text-left`}>HSN<br />Code</th>
                 <th className={`${th} text-left`} style={vline}>Particulars</th>
                 <th className={th} style={vline}>HUID</th>
@@ -213,7 +226,7 @@ function A4Invoice({ invoice, shop, logo, tz, copy, detailed }) {
               <tr style={{ height: `${Math.max(150, 260 - lines.length * 20)}px` }}>
                 <td /><td style={vline} /><td style={vline} /><td style={vline} /><td style={vline} /><td style={vline} /><td style={vline} />
               </tr>
-              <tr style={{ borderTop: B, borderBottom: B }}>
+              <tr className="font-bold" style={{ borderTop: B, borderBottom: B, background: '#fbf3df' }}>
                 <td className={td} /><td className={td} style={vline} /><td className={td} style={vline} /><td className={td} style={vline} />
                 <td className={td} style={vline} />
                 <td className={`${td} text-right`} style={vline}>{w3(totNet)}</td>
@@ -226,7 +239,7 @@ function A4Invoice({ invoice, shop, logo, tz, copy, detailed }) {
         {/* Words, narration, payment on the left. Tax summary on the right. */}
         <div className="flex">
           <div className="flex-1">
-            <div className="px-2 py-0.5" style={{ borderBottom: B }}>Rs.: {amountInWords(invoice.grandTotal)}</div>
+            <div className="px-2 py-0.5" style={{ borderBottom: B }}>Rs.: <b className="italic" style={{ color: '#5a3309' }}>{amountInWords(invoice.grandTotal)}</b></div>
             <div className="px-2 py-0.5" style={{ borderBottom: B }}>Narration :</div>
             <div className="flex gap-10 px-2 pt-1 pl-10">
               {paid.length
@@ -246,8 +259,8 @@ function A4Invoice({ invoice, shop, logo, tz, copy, detailed }) {
                 ['Round Off', roundOff],
               ].map(([k, v]) => <div key={k} className="flex justify-between"><span>{k}</span><span>{n2(v)}</span></div>)}
             </div>
-            <div className="flex justify-between px-1.5 py-0.5 font-bold" style={{ borderTop: B }}>
-              <span>Net Payable</span><span>{n2(invoice.grandTotal)}</span>
+            <div className="flex justify-between px-1.5 py-1 text-[12.5px] font-extrabold" style={{ borderTop: B, background: BROWN, color: GOLD_TEXT }}>
+              <span>Net Payable</span><span>₹ {n2(invoice.grandTotal)}</span>
             </div>
           </div>
         </div>
@@ -257,8 +270,12 @@ function A4Invoice({ invoice, shop, logo, tz, copy, detailed }) {
           <div className="text-center">Balance Amt{balance > 0 ? ` : ${n2(balance)}` : ''}</div>
           <div className="mt-6 flex items-end justify-between px-10">
             <span>Customer Signature</span>
-            <span className="font-semibold">For M/S {name}</span>
+            <span className="font-bold" style={{ color: '#5a3309' }}>For M/S {name}</span>
           </div>
+        </div>
+        <div className="py-1 text-center text-[10px] font-semibold tracking-wider"
+          style={{ background: `linear-gradient(90deg, ${BROWN}, #6b4423, ${BROWN})`, color: GOLD_TEXT }}>
+          ✦ Thank you for shopping with us · Visit again ✦
         </div>
       </div>
     </div>
