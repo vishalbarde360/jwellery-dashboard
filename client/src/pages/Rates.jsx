@@ -14,7 +14,18 @@ const TOLA_G = 11.664;
 // Purity shortcuts. They only fill the purity box, so use the same purity
 // strings your inventory uses (the old form defaulted to "22K").
 const METALS = [
-  { key: 'gold', label: 'Gold (Au)', purities: [['24K', 'Pure (999)'], ['22K', 'Standard (916)'], ['18K', 'Gold (750)'], ['14K', 'Modern (585)']] },
+  {
+    key: 'gold',
+    label: 'Gold (Au)',
+    purities: [
+      ['24K', 'Pure (999)'],
+      ['22K', 'Standard (916)'],
+      ['20K', 'Gold (833)'],
+      ['18K', 'Gold (750)'],
+      ['14K', 'Modern (585)'],
+      ['9K', 'Budget (375)'],
+    ],
+  },
   { key: 'silver', label: 'Silver (Ag)', purities: [['999', 'Fine (999)'], ['925', 'Sterling (925)'], ['800', 'Coin (800)']] },
   { key: 'platinum', label: 'Platinum (Pt)', purities: [['950', 'Pt 950'], ['900', 'Pt 900']] },
   { key: 'other', label: 'Other', purities: [] },
@@ -44,6 +55,8 @@ export default function Rates() {
       setF({ ...f, perGram: '' });
       setMsg({ type: 'ok', text: 'Rate saved. New bills use it straight away. Old bills do not change.' });
       load();
+      // Tell the top rate strip (and anything else listening) to refresh right now.
+      window.dispatchEvent(new Event('rates-updated'));
     };
     try { await send(false); }
     catch (x) {
@@ -59,12 +72,14 @@ export default function Rates() {
   const basis = draft || current?.perGram || 0;
   const diff = draft && current ? draft - current.perGram : null;
   const diffPct = diff !== null && current.perGram ? (diff / current.perGram) * 100 : null;
-  const metalDef = METALS.find((m) => m.key === f.metal) || METALS[3];
-  // Purities that really exist in your rate data for a metal; the standard list is only used when there is no data yet.
+
+  // Standard purities (always shown) + any extra purity that already exists in your rate data.
   const puritiesFor = (key) => {
+    const standard = METALS.find((m) => m.key === key)?.purities || [];
+    const known = new Set(standard.map(([p]) => p));
     const seen = [...latest.map((r) => r._id), ...hist].filter((x) => x.metal === key).map((x) => x.purity);
-    const real = [...new Set(seen)];
-    return real.length ? real.map((p) => [p, '']) : (METALS.find((m) => m.key === key)?.purities || []);
+    const extra = [...new Set(seen)].filter((p) => !known.has(p)).map((p) => [p, '']);
+    return [...standard, ...extra];
   };
   const purities = puritiesFor(f.metal);
 
