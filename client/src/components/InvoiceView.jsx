@@ -1,4 +1,4 @@
-import { useState } from 'react';
+\import { useState } from 'react';
 import { money } from '../status';
 import { fmtDateTime } from '../format';
 import { useAuth } from '../context/AuthContext';
@@ -68,6 +68,24 @@ function NecklaceArt({ className = '' }) {
   );
 }
 
+// Right-side logo: gold ring frame with a soft glow. With no logo uploaded, shows the shop's initials.
+function LogoBadge({ logo, name }) {
+  const initials = name.split(/\s+/).filter(Boolean).slice(0, 2).map((w) => w[0]).join('').toUpperCase();
+  return (
+    <div className="relative h-[84px] w-[84px] shrink-0 rounded-full p-[3px]"
+      style={{ background: 'conic-gradient(from 200deg, #fff1b8, #e9b949, #9a6512, #f6d77a, #b07a1c, #fff1b8)', boxShadow: '0 0 10px 2px rgba(244,201,93,.45), 0 3px 6px rgba(0,0,0,.6)' }}>
+      <div className="h-full w-full rounded-full p-[3px]" style={{ background: '#2a170b' }}>
+        <div className="flex h-full w-full items-center justify-center overflow-hidden rounded-full"
+          style={{ border: '1px solid #e9b949', background: 'radial-gradient(circle at 35% 30%, #fffaf0 0%, #f3e3bf 70%, #d9bf86 100%)' }}>
+          {logo
+            ? <img src={logo} alt="Logo" className="h-[88%] w-[88%] object-contain" />
+            : <span className="text-[26px] font-black" style={{ color: '#6b3f0e', fontFamily: 'Georgia, serif' }}>{initials}</span>}
+        </div>
+      </div>
+    </div>
+  );
+}
+
 // Optional images: put these files in client/public. If a file is missing, nothing shows in its place.
 //   bill-left.png  = your own jewellery photo for the left of the header (else the drawn necklace is used)
 //   bis-logo.png   = the BIS hallmark logo (only if your shop is BIS registered)
@@ -123,8 +141,8 @@ function A4Invoice({ invoice, shop, logo, tz, copy, detailed }) {
             style={{ color: GOLD_TEXT, textShadow: '0 2px 0 #7a4a12, 0 3px 6px rgba(0,0,0,.6)', fontFamily: '"Noto Serif Devanagari", Georgia, serif' }}>
             {name}
           </div>
-          <div className="flex w-40 shrink-0 items-center justify-end gap-2">
-            {logo && <img src={logo} alt="Logo" className="h-16 w-16 rounded-full object-contain" />}
+          <div className="flex w-40 shrink-0 items-center justify-end gap-2 pr-1">
+            <LogoBadge logo={logo} name={shop.name || 'Avira Jewellers'} />
             <OptionalImg src="/bis-logo.png" className="h-14 w-14 rounded bg-white object-contain p-0.5" />
           </div>
         </div>
