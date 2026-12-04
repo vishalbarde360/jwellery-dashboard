@@ -22,6 +22,7 @@ const WEIGHT_TOLERANCE = 0.005; // net + stone must match the actual weight with
 const NEW_PRODUCT = {
   category: 'Others',
   hsn: { gold: '7113', silver: '7113', artificial: '7117' },
+  priceMethod: { gold: 'weight', silver: 'weight', artificial: 'fixed' }, // artificial is not priced by metal rate
   defaultWastagePercent: 0,
   defaultMakingType: 'fixed',
   defaultMakingValue: 0,
@@ -132,6 +133,7 @@ router.post('/:id/confirm', need('stock.receive'), async (req, res, next) => {
           if (!product) {
             [product] = await Product.create([{
               name: line.name, metal: line.metal, purity: line.purity || '', category: NEW_PRODUCT.category, hsn: NEW_PRODUCT.hsn[line.metal],
+              defaultPriceMethod: NEW_PRODUCT.priceMethod[line.metal],
               defaultWastagePercent: NEW_PRODUCT.defaultWastagePercent, defaultMakingType: NEW_PRODUCT.defaultMakingType, defaultMakingValue: NEW_PRODUCT.defaultMakingValue,
             }], { session });
           }
