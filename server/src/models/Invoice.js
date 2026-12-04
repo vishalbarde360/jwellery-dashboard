@@ -18,7 +18,7 @@ const lineSchema = new mongoose.Schema(
 );
 
 const paymentSchema = new mongoose.Schema(
-  { mode: { type: String, enum: ['cash', 'card', 'upi', 'bank'], required: true }, amount: { type: Number, required: true }, ref: String },
+  { mode: { type: String, enum: ['cash', 'card', 'upi', 'bank', 'exchange'], required: true }, amount: { type: Number, required: true }, ref: String }, // exchange = value of returned pieces, ref = return number
   { _id: false }
 );
 
@@ -47,6 +47,8 @@ const s = new mongoose.Schema(
     amountPaid: Number,
     payments: [paymentSchema],
     status: { type: String, enum: ['paid', 'void'], default: 'paid' },
+    // Set when this bill was made by exchanging pieces from an older bill.
+    exchangeOf: { invoiceNo: String, returnNo: String },
     // Random token for the customer's public bill link (/bill/:token). Created automatically for every new invoice.
     publicToken: { type: String, default: () => crypto.randomBytes(8).toString('hex'), index: true },
     createdBy: { type: mongoose.Schema.Types.ObjectId, ref: 'User' },
