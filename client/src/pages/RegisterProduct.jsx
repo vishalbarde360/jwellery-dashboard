@@ -126,16 +126,18 @@ export default function RegisterProduct() {
   };
 
   // Net weight is typed in. Stone weight is optional. Gross = net + stone, so the server still gets gross, stone and works out the same net.
-  const net = Number(piece.netWeight) || 0;
-  const stone = Number(piece.stoneWeight) || 0;
+  // Artificial Design has no weight / stone fields, so these stay 0 there even if something was typed before switching category.
+  const net = artificial ? 0 : Number(piece.netWeight) || 0;
+  const stone = artificial ? 0 : Number(piece.stoneWeight) || 0;
+  const stoneVal = artificial ? 0 : piece.stoneValue;
   const gross = r3(net + stone);
 
   // Price preview with today's rate, using the same engine as billing (wastage is always 0 now).
-  const sig = JSON.stringify([f.metal, f.purity, f.defaultPriceMethod, f.defaultMakingType, f.defaultMakingValue, piece.netWeight, piece.stoneWeight, piece.stoneValue, piece.fixedPrice]);
+  const sig = JSON.stringify([f.metal, f.purity, f.defaultPriceMethod, f.defaultMakingType, f.defaultMakingValue, net, stone, stoneVal, piece.fixedPrice]);
   useEffect(() => {
     if (!withPiece || (!net && f.defaultPriceMethod !== 'fixed')) { setPreview(null); return; }
     const t = setTimeout(() => {
-      api.post('/pricing/preview', { metal: f.metal, purity: f.purity, priceMethod: f.defaultPriceMethod, grossWeight: gross, stoneWeight: stone, stoneValue: piece.stoneValue, fixedPrice: piece.fixedPrice, wastagePercent: 0, makingType: f.defaultMakingType, makingValue: f.defaultMakingValue })
+      api.post('/pricing/preview', { metal: f.metal, purity: f.purity, priceMethod: f.defaultPriceMethod, grossWeight: gross, stoneWeight: stone, stoneValue: stoneVal, fixedPrice: piece.fixedPrice, wastagePercent: 0, makingType: f.defaultMakingType, makingValue: f.defaultMakingValue })
         .then((r) => setPreview(r.data)).catch((e) => setPreview({ message: errMsg(e) }));
     }, 300);
     return () => clearTimeout(t);
@@ -152,7 +154,10 @@ export default function RegisterProduct() {
       const qty = withPiece ? Math.min(Math.max(parseInt(piece.quantity, 10) || 1, 1), 500) : 0;
       let pieces;
       if (withPiece) {
-        const base = { name: piece.name || undefined, grossWeight: gross, stoneWeight: stone, stoneValue: num(piece.stoneValue), costPrice: num(piece.costPrice), fixedPrice: num(piece.fixedPrice), attrs: piece.attrs };
+        // Artificial Design: no piece name, weights, stone or cost (sent as 0 / empty).
+        const base = artificial
+          ? { grossWeight: 0, stoneWeight: 0, stoneValue: 0, costPrice: 0, fixedPrice: num(piece.fixedPrice), attrs: piece.attrs }
+          : { name: piece.name || undefined, grossWeight: gross, stoneWeight: stone, stoneValue: num(piece.stoneValue), costPrice: num(piece.costPrice), fixedPrice: num(piece.fixedPrice), attrs: piece.attrs };
         if (qty > 1) {
           const g = await api.post('/barcodes/generate', { count: qty });
           pieces = g.data.barcodes.map((b) => ({ ...base, barcode: b }));
@@ -171,7 +176,7 @@ export default function RegisterProduct() {
       const made = data.items || (data.item ? [data.item] : []);
       setLabels(made.map((it) => ({
         barcode: it.barcode,
-        name: piece.name || f.name,
+        name: artificial ? f.name : (piece.name || f.name),
         purity: artificial ? '' : f.purity,
         netWeight: net.toFixed(3),
         sku: data.product.sku || nextSku,
@@ -222,7 +227,7 @@ export default function RegisterProduct() {
           {fld('Type', 'pt', <select id="pt" disabled={locked} className="input" value={f.type} onChange={(e) => { setF({ ...f, type: e.target.value, subType: '' }); setPiece({ ...piece, attrs: {} }); }}>{typeList.map((t) => <option key={t.key} value={t.key}>{t.label}</option>)}</select>)}
           {subs.length > 0 && fld('Sub type', 'pst', <select id="pst" disabled={locked} className="input" value={f.subType} onChange={(e) => setF({ ...f, subType: e.target.value })}><option value="">Choose</option>{subs.map((x) => <option key={x} value={x}>{x}</option>)}</select>)}
           {!artificial && fld('Purity', 'pu', <select id="pu" required disabled={locked} className="input" value={f.purity} onChange={(e) => setF({ ...f, purity: e.target.value })}>{purityOpts.map(([v, l]) => <option key={v} value={v}>{l}</option>)}</select>)}
-          {withPiece && fld('Net weight (g)', 'nw', <input id="nw" required type="number" step="0.001" className="input" value={piece.netWeight} onChange={(e) => setPiece({ ...piece, netWeight: e.target.value })} />)}
+          {withPiece && !artificial && fld('Net weight (g)', 'nw', <input id="nw" required type="number" step="0.001" className="input" value={piece.netWeight} onChange={(e) => setPiece({ ...piece, netWeight: e.target.value })} />)}
           <div className="md:col-span-2">{fld('Price method', 'pq', <select id="pq" disabled={locked || artificial} className="input" value={f.defaultPriceMethod} onChange={(e) => setF({ ...f, defaultPriceMethod: e.target.value })}>{methods.map(([k, l]) => <option key={k} value={k}>{l}</option>)}</select>)}</div>
           {f.defaultPriceMethod !== 'fixed' && fld('Making charge', 'pk', <div className="flex gap-1"><select aria-label="Making type" disabled={locked} className="input !w-28" value={f.defaultMakingType} onChange={(e) => setF({ ...f, defaultMakingType: e.target.value })}><option value="percent">percent</option><option value="per_gram">per gram</option><option value="fixed">fixed ₹</option></select><input id="pk" type="number" step="0.01" disabled={locked} className="input" value={f.defaultMakingValue} onChange={(e) => setF({ ...f, defaultMakingValue: e.target.value })} /></div>)}
         </section>
@@ -234,13 +239,13 @@ export default function RegisterProduct() {
             <div className="grid gap-4 md:grid-cols-2">
               {fld('Quantity (identical pieces)', 'qty', <input id="qty" type="number" min="1" max="500" step="1" className="input" value={piece.quantity} onChange={(e) => setPiece({ ...piece, quantity: e.target.value })} />)}
               {Number(piece.quantity) > 1
-                ? <div className="rounded-md border border-dashed border-slate-300 bg-slate-50 p-3 text-sm text-slate-600">{Math.min(Number(piece.quantity), 500)} barcodes will be generated automatically, one for each piece. All pieces get the same weight and details.</div>
+                ? <div className="rounded-md border border-dashed border-slate-300 bg-slate-50 p-3 text-sm text-slate-600">{Math.min(Number(piece.quantity), 500)} barcodes will be generated automatically, one for each piece. All pieces get the same {artificial ? 'price and details' : 'weight and details'}.</div>
                 : <div>{fld('Barcode', 'bc', <div className="flex gap-2"><input id="bc" required className="input" value={piece.barcode} onChange={(e) => setPiece({ ...piece, barcode: e.target.value })} /><button type="button" className="btn-ghost" onClick={genCode}>Generate</button></div>)}</div>}
-              {fld('Piece name (optional)', 'pnm', <input id="pnm" className="input" placeholder={f.name} value={piece.name} onChange={(e) => setPiece({ ...piece, name: e.target.value })} />)}
-              {fld('Stone weight (g)', 'sw', <input id="sw" type="number" step="0.001" className="input" value={piece.stoneWeight} onChange={(e) => setPiece({ ...piece, stoneWeight: e.target.value })} />)}
-              {fld('Stone value (₹)', 'sv', <input id="sv" type="number" step="0.01" className="input" value={piece.stoneValue} onChange={(e) => setPiece({ ...piece, stoneValue: e.target.value })} />)}
+              {!artificial && fld('Piece name (optional)', 'pnm', <input id="pnm" className="input" placeholder={f.name} value={piece.name} onChange={(e) => setPiece({ ...piece, name: e.target.value })} />)}
+              {!artificial && fld('Stone weight (g)', 'sw', <input id="sw" type="number" step="0.001" className="input" value={piece.stoneWeight} onChange={(e) => setPiece({ ...piece, stoneWeight: e.target.value })} />)}
+              {!artificial && fld('Stone value (₹)', 'sv', <input id="sv" type="number" step="0.01" className="input" value={piece.stoneValue} onChange={(e) => setPiece({ ...piece, stoneValue: e.target.value })} />)}
               {f.defaultPriceMethod === 'fixed' && fld('Fixed price (₹)', 'fp', <input id="fp" type="number" step="0.01" className="input" value={piece.fixedPrice} onChange={(e) => setPiece({ ...piece, fixedPrice: e.target.value })} />)}
-              {can('cost.read') && fld('Cost price (₹)', 'cp', <input id="cp" type="number" step="0.01" className="input" value={piece.costPrice} onChange={(e) => setPiece({ ...piece, costPrice: e.target.value })} />)}
+              {!artificial && can('cost.read') && fld('Cost price (₹)', 'cp', <input id="cp" type="number" step="0.01" className="input" value={piece.costPrice} onChange={(e) => setPiece({ ...piece, costPrice: e.target.value })} />)}
               {cat && <h3 className="font-extrabold text-ink md:col-span-2">{cat.label} details</h3>}
               {cat?.fields.map((a) => fld(`${a.label}${a.required ? ' *' : ''}`, `a-${a.key}`, attrInput(a)))}
             </div>
@@ -274,7 +279,7 @@ export default function RegisterProduct() {
           <h2 className="mb-2 font-extrabold text-ink">Label preview</h2>
           <div className="overflow-hidden rounded-md border border-dashed border-slate-300 bg-white" style={{ width: '100mm', height: '50mm', maxWidth: '100%' }}>
             <div style={{ transform: 'scale(2)', transformOrigin: 'top left', width: '50mm', height: '25mm' }}>
-              <LabelCard shop={settings.shopName || 'Your shop'} name={piece.name || f.name || 'Product name'} purity={artificial ? '' : f.purity} netWeight={net.toFixed(3)} sku={nextSku} barcode={piece.barcode || 'WN000000'} category={f.type} attrs={piece.attrs} categories={cats} />
+              <LabelCard shop={settings.shopName || 'Your shop'} name={(artificial ? '' : piece.name) || f.name || 'Product name'} purity={artificial ? '' : f.purity} netWeight={net.toFixed(3)} sku={nextSku} barcode={piece.barcode || 'WN000000'} category={f.type} attrs={piece.attrs} categories={cats} />
             </div>
           </div>
           <p className="mt-2 text-xs text-slate-500">Printed size is 50 × 25 mm. This preview is enlarged.</p>
