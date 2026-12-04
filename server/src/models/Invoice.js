@@ -24,7 +24,8 @@ const s = new mongoose.Schema(
     idempotencyKey: String, // second safety net: the same key can never create two invoices
     branch: { type: mongoose.Schema.Types.ObjectId, ref: 'Branch' },
     customerId: { type: mongoose.Schema.Types.ObjectId, ref: 'Customer' },
-    customer: { name: String, phone: String },
+    // Customer details frozen at the moment of sale, so old bills never change when the customer is edited.
+    customer: { name: String, phone: String, address: String, pan: String, gstin: String },
     // Shop details frozen at the moment of sale, so old bills never change when settings change.
     shop: { name: String, gstin: String, address: String, phone: String, stateCode: String },
     placeOfSupply: String, // GST state code of the buyer; differs from shop.stateCode = IGST sale
