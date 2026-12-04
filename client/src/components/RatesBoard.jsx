@@ -1,5 +1,7 @@
 import { useEffect, useState, useCallback } from 'react';
 
+const API = import.meta.env.VITE_API_URL || '';
+
 export default function RatesBoard() {
   const [data, setData] = useState(null);
   const [error, setError] = useState(false);
@@ -8,12 +10,12 @@ export default function RatesBoard() {
   const load = useCallback(async () => {
     setLoading(true);
     try {
-      const res = await fetch('/api/aib-gold-rates');
+      const res = await fetch(`${API}/api/aib-gold-rates`);
       if (!res.ok) throw new Error();
       setData(await res.json());
       setError(false);
     } catch {
-      setError(true); // junna data tasach rahto
+      setError(true);
     } finally {
       setLoading(false);
     }
@@ -21,7 +23,7 @@ export default function RatesBoard() {
 
   useEffect(() => {
     load();
-    const id = setInterval(load, 60_000); // auto-refresh
+    const id = setInterval(load, 60_000);
     return () => clearInterval(id);
   }, [load]);
 
@@ -39,7 +41,7 @@ export default function RatesBoard() {
           <div key={r.name} style={{ border: '1px solid #ccc', padding: 12, borderRadius: 8 }}>
             <h4>{r.name}</h4>
             <b>₹{r.price.toLocaleString('en-IN')}</b> <small>{r.unit}</small>
-          }</div>
+          </div>
         ))}
       </div>
       <small>{data.source} {data.updatedAt && `• ${data.updatedAt}`}</small>
