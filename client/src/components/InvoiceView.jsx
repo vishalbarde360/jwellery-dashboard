@@ -119,10 +119,16 @@ function LogoBadge({ logo, name }) {
 // Optional images: put these files in client/public. If a file is missing, nothing shows in its place.
 //   bill-left.png  = your own jewellery photo for the left of the header (else the drawn necklace is used)
 //   bis-logo.png   = the BIS hallmark logo (only if your shop is BIS registered)
-function OptionalImg({ src, className, fallback = null }) {
+//   bill-banner.jpg = full-width banner for the top of the A4 bill (replaces the drawn header)
+function OptionalImg({ src, className, fallback = null, render, missing }) {
   const [ok, setOk] = useState(true);
-  if (!ok) return fallback;
-  return <img src={src} alt="" className={className} onError={() => setOk(false)} />;
+  if (!render) {
+    if (!ok) return fallback;
+    return <img src={src} alt="" className={className} onError={() => setOk(false)} />;
+  }
+  // render mode: wrap the image in a layout; show `missing` instead when the file is not there
+  if (!ok) return missing ?? null;
+  return render(<img src={src} alt="" className="block w-full" onError={() => setOk(false)} />);
 }
 
 function A4Invoice({ invoice, shop, logo, tz, copy, detailed, returns }) {
@@ -160,49 +166,69 @@ function A4Invoice({ invoice, shop, logo, tz, copy, detailed, returns }) {
 
   return (
     <div className="font-sans text-[11px] leading-snug text-black">
-      {/* ───── Header banner ───── */}
-      <div className="relative overflow-hidden px-4 pb-2 pt-1.5"
-        style={{
-          background: `repeating-linear-gradient(45deg, rgba(255,215,130,.035) 0 2px, transparent 2px 9px), radial-gradient(ellipse at 50% 40%, #74491f 0%, ${BROWN} 55%, #1a0f07 100%)`,
-          color: '#fff', borderTop: `3px double ${GOLD_TEXT}`, borderBottom: `3px double ${GOLD_TEXT}`,
-        }}>
-        <div className="text-center text-[10px] tracking-[0.25em]" style={{ color: GOLD_TEXT }}>❖ || श्री || ❖</div>
-        <div className="flex items-center justify-between gap-3">
-          <div className="flex w-40 shrink-0 justify-start">
-            <OptionalImg src="/bill-left.png" className="h-20 w-36 object-contain" fallback={<NecklaceArt className="h-20 w-32 drop-shadow-[0_2px_3px_rgba(0,0,0,.6)]" />} />
+      {/* ───── Header: the shop's banner image (client/public/bill-banner.jpg), or the drawn header if it is missing ───── */}
+      <OptionalImg src="/bill-banner.jpg" className="hidden" fallback={null} render={(img) => (
+        <div style={{ borderTop: `3px double ${GOLD_TEXT}`, borderBottom: `3px double ${GOLD_TEXT}`, background: '#5c0a12' }}>
+          <div className="relative">
+            {img}
+            {copy && <div className="absolute right-2 top-1.5 border border-dashed border-white bg-black/30 px-1.5 text-[9px] font-bold tracking-widest text-white">DUPLICATE</div>}
           </div>
-          <div className="mt-1 min-w-0 flex-1 text-center">
-            <div className="whitespace-nowrap text-[36px] font-black leading-tight tracking-wide"
-              style={{
-                background: 'linear-gradient(180deg, #fff6cf 0%, #f4c95d 45%, #c98b1f 70%, #f7dc8a 100%)',
-                WebkitBackgroundClip: 'text', backgroundClip: 'text', color: 'transparent',
-                filter: 'drop-shadow(0 2px 0 #5a3309) drop-shadow(0 3px 4px rgba(0,0,0,.55))',
-                fontFamily: '"Noto Serif Devanagari", Georgia, serif',
-              }}>
-              {name}
-            </div>
-            {/* gold ornament line under the name */}
-            <div className="mx-auto mt-0.5 flex w-3/4 items-center gap-2" aria-hidden>
-              <span className="h-px flex-1" style={{ background: `linear-gradient(90deg, transparent, ${GOLD_TEXT})` }} />
-              <span className="text-[9px]" style={{ color: GOLD_TEXT }}>◆</span>
-              <span className="h-px flex-1" style={{ background: `linear-gradient(90deg, ${GOLD_TEXT}, transparent)` }} />
+          <div className="flex items-center justify-between gap-3 px-3 py-1 text-[11px]" style={{ background: 'linear-gradient(90deg, #4a070e, #7a1019, #4a070e)', color: '#fbe3a0' }}>
+            <div className="w-48 font-bold">{shop.phone && <span className="rounded-full px-2 py-0.5" style={{ border: `1px solid ${GOLD_TEXT}` }}>☎ {shop.phone}</span>}</div>
+            <div className="flex-1 text-center font-semibold">{shop.address}</div>
+            <div className="w-48 break-all text-right text-[9px] leading-tight">
+              {shop.licenseNo && <div>Lic No : {shop.licenseNo}</div>}
+              {shop.gstin && <div>GSTIN No : {shop.gstin}</div>}
             </div>
           </div>
-          <div className="flex w-40 shrink-0 items-center justify-end gap-2 pr-1">
-            <LogoBadge logo={logo} name={shop.name || 'Avira Jewellers'} />
-            <OptionalImg src="/bis-logo.png" className="h-14 w-14 rounded bg-white object-contain p-0.5" />
-          </div>
         </div>
-        <div className="mt-1 flex items-end justify-between gap-3 text-[11px]">
-          <div className="w-44 font-bold">{shop.phone && <span className="rounded-full px-2 py-0.5" style={{ border: `1px solid ${GOLD_TEXT}` }}>☎ {shop.phone}</span>}</div>
-          <div className="flex-1 text-center font-semibold">{shop.address}</div>
-          <div className="w-44 break-all text-right text-[9px] leading-tight">
-            {shop.licenseNo && <div>Lic No : {shop.licenseNo}</div>}
-            {shop.gstin && <div>GSTIN No : {shop.gstin}</div>}
+      )} missing={(
+        <>
+        {/* ───── Header banner ───── */}
+        <div className="relative overflow-hidden px-4 pb-2 pt-1.5"
+          style={{
+            background: `repeating-linear-gradient(45deg, rgba(255,215,130,.035) 0 2px, transparent 2px 9px), radial-gradient(ellipse at 50% 40%, #74491f 0%, ${BROWN} 55%, #1a0f07 100%)`,
+            color: '#fff', borderTop: `3px double ${GOLD_TEXT}`, borderBottom: `3px double ${GOLD_TEXT}`,
+          }}>
+          <div className="text-center text-[10px] tracking-[0.25em]" style={{ color: GOLD_TEXT }}>❖ || श्री || ❖</div>
+          <div className="flex items-center justify-between gap-3">
+            <div className="flex w-40 shrink-0 justify-start">
+              <OptionalImg src="/bill-left.png" className="h-20 w-36 object-contain" fallback={<NecklaceArt className="h-20 w-32 drop-shadow-[0_2px_3px_rgba(0,0,0,.6)]" />} />
+            </div>
+            <div className="mt-1 min-w-0 flex-1 text-center">
+              <div className="whitespace-nowrap text-[36px] font-black leading-tight tracking-wide"
+                style={{
+                  background: 'linear-gradient(180deg, #fff6cf 0%, #f4c95d 45%, #c98b1f 70%, #f7dc8a 100%)',
+                  WebkitBackgroundClip: 'text', backgroundClip: 'text', color: 'transparent',
+                  filter: 'drop-shadow(0 2px 0 #5a3309) drop-shadow(0 3px 4px rgba(0,0,0,.55))',
+                  fontFamily: '"Noto Serif Devanagari", Georgia, serif',
+                }}>
+                {name}
+              </div>
+              {/* gold ornament line under the name */}
+              <div className="mx-auto mt-0.5 flex w-3/4 items-center gap-2" aria-hidden>
+                <span className="h-px flex-1" style={{ background: `linear-gradient(90deg, transparent, ${GOLD_TEXT})` }} />
+                <span className="text-[9px]" style={{ color: GOLD_TEXT }}>◆</span>
+                <span className="h-px flex-1" style={{ background: `linear-gradient(90deg, ${GOLD_TEXT}, transparent)` }} />
+              </div>
+            </div>
+            <div className="flex w-40 shrink-0 items-center justify-end gap-2 pr-1">
+              <LogoBadge logo={logo} name={shop.name || 'Avira Jewellers'} />
+              <OptionalImg src="/bis-logo.png" className="h-14 w-14 rounded bg-white object-contain p-0.5" />
+            </div>
           </div>
+          <div className="mt-1 flex items-end justify-between gap-3 text-[11px]">
+            <div className="w-44 font-bold">{shop.phone && <span className="rounded-full px-2 py-0.5" style={{ border: `1px solid ${GOLD_TEXT}` }}>☎ {shop.phone}</span>}</div>
+            <div className="flex-1 text-center font-semibold">{shop.address}</div>
+            <div className="w-44 break-all text-right text-[9px] leading-tight">
+              {shop.licenseNo && <div>Lic No : {shop.licenseNo}</div>}
+              {shop.gstin && <div>GSTIN No : {shop.gstin}</div>}
+            </div>
+          </div>
+          {copy && <div className="absolute right-3 top-1.5 border border-dashed border-white px-1.5 text-[9px] font-bold tracking-widest">DUPLICATE</div>}
         </div>
-        {copy && <div className="absolute right-3 top-1.5 border border-dashed border-white px-1.5 text-[9px] font-bold tracking-widest">DUPLICATE</div>}
-      </div>
+        </>
+      )} />
 
       {/* ───── Bill body: one bordered box like the printed bill ───── */}
       <div className="relative mt-2 overflow-hidden rounded-sm" style={{ border: '1.5px solid #7a5530' }}>
