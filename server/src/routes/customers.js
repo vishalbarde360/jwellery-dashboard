@@ -10,21 +10,57 @@ const router = Router();
 router.use(protect);
 
 const PHONE = /^\+?\d{10,15}$/;
+const PAN = /^[A-Z]{5}[0-9]{4}[A-Z]$/;
+const GSTIN = /^[0-9]{2}[A-Z]{5}[0-9]{4}[A-Z][1-9A-Z]Z[0-9A-Z]$/;
 const cleanPhone = (p) => String(p || '').replace(/[\s-]/g, '');
+
+// Cleans and validates one optional field. Returns '' when the field is empty (meaning: not set / clear it).
+const optional = (field, value) => {
+  const v = String(value ?? '').trim();
+  if (!v) return '';
+  if (field === 'pan') {
+    const pan = v.toUpperCase();
+    if (!PAN.test(pan)) throw new HttpError(400, 'PAN is not valid. Format: ABCDE1234F');
+    return pan;
+  }
+  if (field === 'gstin') {
+    const g = v.toUpperCase();
+    if (!GSTIN.test(g)) throw new HttpError(400, 'GST number is not valid. It must be 15 characters.');
+    return g;
+  }
+  if (field === 'dob') {
+    const d = new Date(v);
+    if (Number.isNaN(d.getTime())) throw new HttpError(400, 'Date of birth is not valid');
+    if (d > new Date()) throw new HttpError(400, 'Date of birth cannot be in the future');
+    return d;
+  }
+  return v; // address, note
+};
+
+const OPTIONAL = ['address', 'pan', 'gstin', 'dob', 'note'];
 
 router.get('/', need('customers.read'), async (req, res) => {
   const filter = {};
-  if (req.query.q) { const r = new RegExp(escapeRegex(req.query.q), 'i'); filter.$or = [{ name: r }, { phone: r }]; }
+  if (req.query.q) {
+    const r = new RegExp(escapeRegex(req.query.q), 'i');
+    filter.$or = [{ name: r }, { phone: r }, { pan: r }, { gstin: r }];
+  }
   res.json(await Customer.find(filter).sort({ name: 1 }).limit(50).lean());
 });
 
 router.post('/', need('customers.write'), async (req, res, next) => {
   try {
-    const { name, email, note } = req.body;
+    const name = String(req.body.name || '').trim();
     const phone = cleanPhone(req.body.phone);
-    if (!String(name || '').trim()) throw new HttpError(400, 'Customer name is required');
+    if (!name) throw new HttpError(400, 'Customer name is required');
     if (!PHONE.test(phone)) throw new HttpError(400, 'Enter a phone number of 10 to 15 digits');
-    res.status(201).json(await Customer.create({ name, phone, email, note }));
+
+    const doc = { name, phone };
+    for (const f of OPTIONAL) {
+      const v = optional(f, req.body[f]);
+      if (v !== '') doc[f] = v; // empty fields are not stored at all
+    }
+    res.status(201).json(await Customer.create(doc));
   } catch (e) {
     if (e.code === 11000) {
       const existing = await Customer.findOne({ phone: cleanPhone(req.body.phone) }).lean();
@@ -47,12 +83,34 @@ router.patch('/:id', need('customers.write'), async (req, res, next) => {
   try {
     const before = await Customer.findById(req.params.id).lean();
     if (!before) throw new HttpError(404, 'Customer not found');
-    const patch = {};
-    if (req.body.name !== undefined) patch.name = req.body.name;
-    if (req.body.email !== undefined) patch.email = req.body.email;
-    if (req.body.note !== undefined) patch.note = req.body.note;
-    if (req.body.phone !== undefined) { patch.phone = cleanPhone(req.body.phone); if (!PHONE.test(patch.phone)) throw new HttpError(400, 'Enter a phone number of 10 to 15 digits'); }
-    const c = await Customer.findOneAndUpdate({ _id: req.params.id }, patch, { new: true }).lean();
+
+    const patch = {};   // new values, used for the audit diff ('' = cleared)
+    const $set = {};
+    const $unset = {};
+
+    if (req.body.name !== undefined) {
+      const name = String(req.body.name).trim();
+      if (!name) throw new HttpError(400, 'Customer name is required');
+      patch.name = name; $set.name = name;
+    }
+    if (req.body.phone !== undefined) {
+      const phone = cleanPhone(req.body.phone);
+      if (!PHONE.test(phone)) throw new HttpError(400, 'Enter a phone number of 10 to 15 digits');
+      patch.phone = phone; $set.phone = phone;
+    }
+    for (const f of OPTIONAL) {
+      if (req.body[f] === undefined) continue;
+      const v = optional(f, req.body[f]);
+      patch[f] = v;
+      if (v === '') $unset[f] = ''; else $set[f] = v;
+    }
+
+    const update = {};
+    if (Object.keys($set).length) update.$set = $set;
+    if (Object.keys($unset).length) update.$unset = $unset;
+    if (!Object.keys(update).length) return res.json(before);
+
+    const c = await Customer.findOneAndUpdate({ _id: req.params.id }, update, { new: true, runValidators: true }).lean();
     const changes = diff(before, patch, Object.keys(patch));
     if (Object.keys(changes).length) audit(req, 'customer.edit', 'Customer', String(c._id), { changes });
     res.json(c);
