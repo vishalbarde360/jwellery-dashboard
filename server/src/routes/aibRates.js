@@ -6,8 +6,8 @@ const router = express.Router();
 router.get('/', async (_req, res) => {
   try {
     res.json(await getRates());
-  } catch {
-    res.status(503).json({ error: 'Rates unavailable' });
+  } catch (e) {
+    res.status(503).json({ error: 'Rates unavailable', reason: e.message });
   }
 });
 
