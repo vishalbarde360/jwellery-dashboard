@@ -5,9 +5,13 @@ const lineSchema = new mongoose.Schema(
   {
     item: { type: mongoose.Schema.Types.ObjectId, ref: 'Item', required: true },
     barcode: String, name: String, metal: String, purity: String,
+    // Hallmark HUID typed at billing (6 letters / digits). Optional.
+    huid: { type: String, trim: true, uppercase: true, match: /^[A-Z0-9]{6}$/ },
     grossWeight: Number, netWeight: Number, ratePerGram: Number,
     breakup: Object, // full price breakup, frozen at the moment of sale
     charges: Object, // the rate and charge settings used (making, wastage, stones, GST), frozen too
+    // Set only when a manager changed this line at billing: what was changed, from what to what, and why.
+    edits: Object,
     total: Number,
   },
   { _id: false }
@@ -27,7 +31,7 @@ const s = new mongoose.Schema(
     // Customer details frozen at the moment of sale, so old bills never change when the customer is edited.
     customer: { name: String, phone: String, address: String, pan: String, gstin: String },
     // Shop details frozen at the moment of sale, so old bills never change when settings change.
-    shop: { name: String, gstin: String, address: String, phone: String, stateCode: String },
+    shop: { name: String, gstin: String, licenseNo: String, address: String, phone: String, stateCode: String },
     placeOfSupply: String, // GST state code of the buyer; differs from shop.stateCode = IGST sale
     lines: [lineSchema],
     subtotal: Number,
