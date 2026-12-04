@@ -27,7 +27,6 @@ const METALS = [
     ],
   },
   { key: 'silver', label: 'Silver (Ag)', purities: [['999', 'Fine (999)'], ['925', 'Sterling (925)'], ['800', 'Coin (800)']] },
-  { key: 'platinum', label: 'Platinum (Pt)', purities: [['950', 'Pt 950'], ['900', 'Pt 900']] },
   { key: 'other', label: 'Other', purities: [] },
 ];
 
@@ -43,8 +42,8 @@ export default function Rates() {
   const [showAll, setShowAll] = useState(false);
 
   const load = () => {
-    api.get('/rates/latest').then((r) => setLatest(r.data)).catch((e) => setMsg({ type: 'err', text: errMsg(e) }));
-    api.get('/rates/history').then((r) => setHist(r.data)).catch((e) => setMsg({ type: 'err', text: errMsg(e) }));
+    api.get('/rates/latest').then((r) => setLatest(r.data.filter((x) => x._id?.metal !== 'platinum'))).catch((e) => setMsg({ type: 'err', text: errMsg(e) }));
+    api.get('/rates/history').then((r) => setHist(r.data.filter((x) => x.metal !== 'platinum'))).catch((e) => setMsg({ type: 'err', text: errMsg(e) }));
   };
   useEffect(() => { load(); }, []);
 
