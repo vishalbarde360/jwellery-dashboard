@@ -67,7 +67,8 @@ router.post('/', need('returns.create'), async (req, res) => {
   for (const x of items) {
     const line = inv.lines.find((l) => l.barcode === x.barcode);
     if (!line) throw new HttpError(400, `${x.barcode} is not on this bill`);
-    const refundValue = Number(x.refundValue ?? line.total);
+    // A returned piece is always valued at its price on the bill. The value cannot be changed.
+    const refundValue = Number(line.total);
     // Returns can never exceed what was sold.
     if (!(refundValue > 0) || refundValue > line.total) throw new HttpError(400, `Refund for ${x.barcode} must be above 0 and at most ₹${line.total}`);
     if (!(await soldOnThisBill(line.item, inv.invoiceNo))) throw new HttpError(409, `${x.barcode} has been sold again since this bill`);
