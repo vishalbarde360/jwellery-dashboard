@@ -116,6 +116,65 @@ router.post('/preview', need('billing.create'), async (req, res) => {
   });
 });
 
+// Saves one bill inside a transaction: checks payments, marks the pieces sold, writes the invoice and stock movements.
+// Used by billing AND by an approved exchange. `payments` can be a list, or a function (calc) => list when the total is
+// only known after pricing.
+export async function createInvoiceTx(session, { req, codes, discount = 0, overrides = {}, lineEdits = [], huids = {}, payments, placeOfSupply, customerId: customerIdIn, customer: customerIn, idempotencyKey, exchangeOf }) {
+  const { ordered, calc, settings, interState, shopState } = await quote({ codes, discount, overrides, lineEdits, role: req.user.role, session, placeOfSupply });
+
+  const pays = typeof payments === 'function' ? payments(calc) : payments;
+  const paid = pays.reduce((t, p) => t + p.amount, 0);
+  if (Math.abs(paid - calc.grandTotal) > 0.005) {
+    throw new HttpError(400, `Payments (₹${paid}) must add up to the bill total (₹${calc.grandTotal})`);
+  }
+
+  let customerId;
+  let customer = { name: customerIn?.name, phone: customerIn?.phone, address: customerIn?.address, pan: customerIn?.pan, gstin: customerIn?.gstin };
+  if (customerIdIn) {
+    const c = await Customer.findById(customerIdIn).session(session).lean();
+    if (!c) throw new HttpError(400, 'Customer not found');
+    customerId = c._id;
+    // Copy of the customer's details at the time of sale, so later edits never change an old bill.
+    // Date of birth is not copied: a bill does not need it.
+    customer = { name: c.name, phone: c.phone, address: c.address, pan: c.pan, gstin: c.gstin };
+  }
+
+  // Large cash sales need the customer's PAN (checked on the server, the screen cannot skip it).
+  const cashPaid = pays.filter((p) => p.mode === 'cash').reduce((t, p) => t + p.amount, 0);
+  if (cashPaid > CASH_PAN_LIMIT && !customer.pan) {
+    throw new HttpError(400, `PAN is required for cash payments above ₹${CASH_PAN_LIMIT.toLocaleString('en-IN')}. Add the customer with their PAN, or take part of the amount by UPI, card or bank transfer.`);
+  }
+
+  for (const it of ordered) {
+    const ok = await Item.findOneAndUpdate({ _id: it._id, status: 'available' }, { status: 'sold' }, { session });
+    if (!ok) throw new HttpError(409, `${it.barcode} was just sold at another counter`);
+  }
+
+  const invoiceNo = await nextNumber('invoice', settings.invoicePrefix || 'INV', session);
+  const [inv] = await Invoice.create(
+    [{
+      invoiceNo, idempotencyKey, branch: req.user.branch, exchangeOf, customerId, customer,
+      shop: { name: settings.shopName, gstin: settings.gstin, licenseNo: settings.licenseNo, address: settings.address, phone: settings.phone, stateCode: shopState },
+      placeOfSupply: placeOfSupply || shopState, interState,
+      lines: calc.lines.map(({ item, rate, price, edits }) => ({
+        item: item._id, barcode: item.barcode, name: item.name, metal: item.metal, purity: item.purity,
+        huid: huids[item.barcode] || undefined,
+        grossWeight: item.grossWeight, netWeight: item.netWeight, ratePerGram: rate, breakup: price, total: price.total,
+        charges: { priceMethod: item.priceMethod || 'weight', wastagePercent: item.wastagePercent, makingType: item.makingType, makingValue: item.makingValue, stoneValue: item.stoneValue, fixedPrice: item.fixedPrice, gstPercent: settings.gstPercent ?? 3, roundTo: settings.roundTo ?? 1 },
+        edits: edits || undefined, // what a manager changed on this line, with the reason (set by the pricing step)
+      })),
+      subtotal: calc.subtotal, discount, gstPercent: settings.gstPercent ?? 3, taxable: calc.taxable, gst: calc.gst, cgst: calc.cgst, sgst: calc.sgst, igst: calc.igst, grandTotal: calc.grandTotal,
+      amountPaid: paid, payments: pays, status: 'paid', createdBy: req.user._id,
+    }],
+    { session }
+  );
+  await StockMovement.insertMany(
+    ordered.map((it) => ({ tenant: req.user.tenant, item: it._id, type: 'sale', toStatus: 'sold', ref: invoiceNo, by: req.user._id })),
+    { session }
+  );
+  return inv;
+}
+
 // SAVE TOGETHER: invoice, payments, stock status and stock movements are saved in ONE transaction, or none are.
 router.post('/', need('billing.create'), idempotent, async (req, res, next) => {
   try {
@@ -127,60 +186,10 @@ router.post('/', need('billing.create'), idempotent, async (req, res, next) => {
     const pays = parsePayments(req.body.payments);
     const placeOfSupply = parsePlaceOfSupply(req.body.placeOfSupply);
 
-    const invoice = await runInTransaction(async (session) => {
-      const { ordered, calc, settings, interState, shopState } = await quote({ codes, discount, overrides, lineEdits, role: req.user.role, session, placeOfSupply });
-
-      const paid = pays.reduce((t, p) => t + p.amount, 0);
-      if (Math.abs(paid - calc.grandTotal) > 0.005) {
-        throw new HttpError(400, `Payments (₹${paid}) must add up to the bill total (₹${calc.grandTotal})`);
-      }
-
-      let customerId;
-      let customer = { name: req.body.customer?.name, phone: req.body.customer?.phone };
-      if (req.body.customerId) {
-        const c = await Customer.findById(req.body.customerId).session(session).lean();
-        if (!c) throw new HttpError(400, 'Customer not found');
-        customerId = c._id;
-        // Copy of the customer's details at the time of sale, so later edits never change an old bill.
-        // Date of birth is not copied: a bill does not need it.
-        customer = { name: c.name, phone: c.phone, address: c.address, pan: c.pan, gstin: c.gstin };
-      }
-
-      // Large cash sales need the customer's PAN (checked on the server, the screen cannot skip it).
-      const cashPaid = pays.filter((p) => p.mode === 'cash').reduce((t, p) => t + p.amount, 0);
-      if (cashPaid > CASH_PAN_LIMIT && !customer.pan) {
-        throw new HttpError(400, `PAN is required for cash payments above ₹${CASH_PAN_LIMIT.toLocaleString('en-IN')}. Add the customer with their PAN, or take part of the amount by UPI, card or bank transfer.`);
-      }
-
-      for (const it of ordered) {
-        const ok = await Item.findOneAndUpdate({ _id: it._id, status: 'available' }, { status: 'sold' }, { session });
-        if (!ok) throw new HttpError(409, `${it.barcode} was just sold at another counter`);
-      }
-
-      const invoiceNo = await nextNumber('invoice', settings.invoicePrefix || 'INV', session);
-      const [inv] = await Invoice.create(
-        [{
-          invoiceNo, idempotencyKey: req.idempotencyKey, branch: req.user.branch, customerId, customer,
-          shop: { name: settings.shopName, gstin: settings.gstin, licenseNo: settings.licenseNo, address: settings.address, phone: settings.phone, stateCode: shopState },
-          placeOfSupply: placeOfSupply || shopState, interState,
-          lines: calc.lines.map(({ item, rate, price, edits }) => ({
-            item: item._id, barcode: item.barcode, name: item.name, metal: item.metal, purity: item.purity,
-            huid: huids[item.barcode] || undefined,
-            grossWeight: item.grossWeight, netWeight: item.netWeight, ratePerGram: rate, breakup: price, total: price.total,
-            charges: { priceMethod: item.priceMethod || 'weight', wastagePercent: item.wastagePercent, makingType: item.makingType, makingValue: item.makingValue, stoneValue: item.stoneValue, fixedPrice: item.fixedPrice, gstPercent: settings.gstPercent ?? 3, roundTo: settings.roundTo ?? 1 },
-            edits: edits || undefined, // what a manager changed on this line, with the reason (set by the pricing step)
-          })),
-          subtotal: calc.subtotal, discount, gstPercent: settings.gstPercent ?? 3, taxable: calc.taxable, gst: calc.gst, cgst: calc.cgst, sgst: calc.sgst, igst: calc.igst, grandTotal: calc.grandTotal,
-          amountPaid: paid, payments: pays, status: 'paid', createdBy: req.user._id,
-        }],
-        { session }
-      );
-      await StockMovement.insertMany(
-        ordered.map((it) => ({ tenant: req.user.tenant, item: it._id, type: 'sale', toStatus: 'sold', ref: invoiceNo, by: req.user._id })),
-        { session }
-      );
-      return inv;
-    });
+    const invoice = await runInTransaction((session) => createInvoiceTx(session, {
+      req, codes, discount, overrides, lineEdits, huids, payments: pays, placeOfSupply,
+      customerId: req.body.customerId, customer: { name: req.body.customer?.name, phone: req.body.customer?.phone }, idempotencyKey: req.idempotencyKey,
+    }));
 
     // Every price change and every line edit is logged with the original value and the reason.
     for (const l of invoice.lines) {
