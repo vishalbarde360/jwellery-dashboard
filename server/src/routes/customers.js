@@ -79,15 +79,7 @@ router.get('/:id', need('customers.read'), async (req, res) => {
     .select('invoiceNo createdAt grandTotal status lines.name lines.barcode').lean();
   res.json({ customer, invoices, totalSpent: invoices.filter((i) => i.status === 'paid').reduce((t, i) => t + i.grandTotal, 0) });
 });
-router.delete('/:id', async (req, res) => {
-  const hasBills = await Invoice.exists({ customer: req.params.id });
-  if (hasBills) {
-    return res.status(409).json({ message: 'This customer has bills, so it cannot be deleted.' });
-  }
-  const c = await Customer.findByIdAndDelete(req.params.id);
-  if (!c) return res.status(404).json({ message: 'Customer not found' });
-  res.json({ ok: true });
-});
+
 router.patch('/:id', need('customers.write'), async (req, res, next) => {
   try {
     const before = await Customer.findById(req.params.id).lean();
@@ -128,6 +120,19 @@ router.patch('/:id', need('customers.write'), async (req, res, next) => {
     if (e.code === 11000) return res.status(409).json({ message: 'Another customer already has this phone' });
     next(e);
   }
+});
+
+// Delete a customer. Customers with bills are protected so invoice records never lose their customer.
+router.delete('/:id', need('customers.write'), async (req, res) => {
+  const customer = await Customer.findById(req.params.id).lean();
+  if (!customer) throw new HttpError(404, 'Customer not found');
+
+  const hasBills = await Invoice.exists({ customerId: customer._id });
+  if (hasBills) throw new HttpError(409, 'This customer has bills, so it cannot be deleted.');
+
+  await Customer.findByIdAndDelete(customer._id);
+  audit(req, 'customer.delete', 'Customer', String(customer._id), { name: customer.name });
+  res.json({ ok: true });
 });
 
 export default router;
