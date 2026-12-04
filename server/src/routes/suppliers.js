@@ -16,6 +16,7 @@ router.post('/', need('purchases.draft'), async (req, res) => {
 
   if (!name) throw new HttpError(400, 'Enter the supplier name');
   if (!/^\d{10}$/.test(phone)) throw new HttpError(400, 'Contact number must be 10 digits');
+  if (!address) throw new HttpError(400, 'Enter the supplier address');
 
   // The same number must not be saved twice.
   const dup = await Supplier.findOne({ phone }).lean();
