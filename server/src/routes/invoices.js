@@ -22,6 +22,9 @@ const router = Router();
 router.use(protect);
 const MODES = ['cash', 'card', 'upi', 'bank'];
 
+// A bill with cash above this amount needs the customer's PAN. Confirm the exact limit with your CA.
+const CASH_PAN_LIMIT = 200000;
+
 // Adds the customer's public bill link (used for the WhatsApp message) to an invoice response.
 // Old invoices without a token simply get no link.
 const withPublicUrl = (inv) => {
@@ -78,7 +81,15 @@ router.post('/', need('billing.create'), idempotent, async (req, res, next) => {
         const c = await Customer.findById(req.body.customerId).session(session).lean();
         if (!c) throw new HttpError(400, 'Customer not found');
         customerId = c._id;
-        customer = { name: c.name, phone: c.phone };
+        // Copy of the customer's details at the time of sale, so later edits never change an old bill.
+        // Date of birth is not copied: a bill does not need it.
+        customer = { name: c.name, phone: c.phone, address: c.address, pan: c.pan, gstin: c.gstin };
+      }
+
+      // Large cash sales need the customer's PAN (checked on the server, the screen cannot skip it).
+      const cashPaid = pays.filter((p) => p.mode === 'cash').reduce((t, p) => t + p.amount, 0);
+      if (cashPaid > CASH_PAN_LIMIT && !customer.pan) {
+        throw new HttpError(400, `PAN is required for cash payments above ₹${CASH_PAN_LIMIT.toLocaleString('en-IN')}. Add the customer with their PAN, or take part of the amount by UPI, card or bank transfer.`);
       }
 
       for (const it of ordered) {
