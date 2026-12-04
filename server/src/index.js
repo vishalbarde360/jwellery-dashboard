@@ -16,6 +16,8 @@ import adjustmentRoutes from './routes/adjustments.js';
 import userRoutes from './routes/users.js';
 import metaRoutes from './routes/meta.js';
 import productRoutes from './routes/products.js';
+
+const aibRatesRouter = require('./routes/aibRates');
 import invoiceRoutes from './routes/invoices.js';
 import supplierRoutes from './routes/suppliers.js';
 import purchaseRoutes from './routes/purchases.js';
@@ -30,6 +32,8 @@ import pricingRoutes from './routes/pricing.js';
 import publicBillRoutes from './routes/publicBill.js';
 import { backupAndVerify } from './backup/backup.js';
 import { audit } from './utils/audit.js';
+
+
 
 const prod = process.env.NODE_ENV === 'production';
 if (prod && (!process.env.JWT_SECRET || process.env.JWT_SECRET === 'change-this-secret')) {
@@ -69,6 +73,7 @@ app.use('/api/auth/login', rateLimit({ windowMs: 15 * 60 * 1000, limit: 20, stan
 // Must stay above every route that asks for a login, including the '/api' metaRoutes at the bottom.
 app.use('/api/public', rateLimit({ windowMs: 15 * 60 * 1000, limit: 100, standardHeaders: true, legacyHeaders: false, message: { message: 'Too many requests. Try again later.' } }));
 app.use('/api', publicBillRoutes);
+app.use('/api/aib-gold-rates', aibRatesRouter);
 
 app.use('/api/auth', authRoutes);
 app.use('/api/products', productRoutes);
