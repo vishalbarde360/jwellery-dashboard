@@ -14,7 +14,6 @@ import Purchases from './pages/Purchases';
 import Returns from './pages/Returns';
 import Settings from './pages/Settings';
 import Rates from './pages/Rates';
-import RatesImport from './pages/RatesImport';
 import Customers from './pages/Customers';
 import Invoices from './pages/Invoices';
 import Labels from './pages/Labels';
@@ -42,7 +41,6 @@ export default function App() {
         <Route path="/customers" element={<Customers />} />
         <Route path="/labels" element={<ProtectedRoute perm="tags.print"><Labels /></ProtectedRoute>} />
         <Route path="/rates" element={<Rates />} />
-        <Route path="/rates/import" element={<ProtectedRoute perm="rates.write"><RatesImport /></ProtectedRoute>} />
         <Route path="/reports" element={<ProtectedRoute perm="reports.read"><Reports /></ProtectedRoute>} />
         <Route path="/settings" element={<ProtectedRoute perm="settings.write"><Settings /></ProtectedRoute>} />
         <Route path="/system" element={<ProtectedRoute perm="system.config"><System /></ProtectedRoute>} />
