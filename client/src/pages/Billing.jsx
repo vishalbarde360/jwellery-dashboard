@@ -21,6 +21,11 @@ const MODES = [['cash', 'Cash'], ['upi', 'UPI / QR'], ['card', 'POS Card'], ['ba
 const r2 = (n) => Math.round(n * 100) / 100;
 const timeNow = () => new Date().toLocaleTimeString('en-IN', { hour: 'numeric', minute: '2-digit' });
 
+// Customer ID formats: PAN = ABCDE1234F, GSTIN = 15 characters.
+const PAN_RE = /^[A-Z]{5}[0-9]{4}[A-Z]$/;
+const GST_RE = /^[0-9]{2}[A-Z]{5}[0-9]{4}[A-Z][1-9A-Z]Z[0-9A-Z]$/;
+const EMPTY_CUSTOMER = { name: '', phone: '', address: '', pan: '', gstin: '', dob: '' };
+
 // WhatsApp always opens in the same named tab, so a second bill reuses the WhatsApp Web tab that is already open.
 const WA_TAB = 'wa_tab';
 // Closes a tab only if it is a blank one we just opened. An existing WhatsApp Web tab is on another site, so the
@@ -59,7 +64,7 @@ export default function Billing() {
   const [overrides, setOverrides] = useState({}); // barcode -> { price, reason }
   const [editing, setEditing] = useState(null);   // barcode whose price is being changed
   const [ov, setOv] = useState({ price: '', reason: '' });
-  const [customer, setCustomer] = useState(null); // { _id, name, phone }
+  const [customer, setCustomer] = useState(null); // { _id, name, phone, address, pan, gstin, dob }
   const [cq, setCq] = useState('');
   const [found, setFound] = useState([]);
   const [newC, setNewC] = useState(null);
@@ -110,7 +115,16 @@ export default function Billing() {
 
   const addCustomer = async (e) => {
     e.preventDefault();
-    try { const { data } = await api.post('/customers', newC); setCustomer(data); setNewC(null); }
+    const pan = newC.pan.trim().toUpperCase();
+    const gstin = newC.gstin.trim().toUpperCase();
+    if (pan && !PAN_RE.test(pan)) return setMsg({ type: 'err', text: 'PAN is not valid. Format: ABCDE1234F' });
+    if (gstin && !GST_RE.test(gstin)) return setMsg({ type: 'err', text: 'GST number is not valid. It must be 15 characters.' });
+    const body = { name: newC.name.trim(), phone: newC.phone.trim() };
+    if (newC.address.trim()) body.address = newC.address.trim();
+    if (pan) body.pan = pan;
+    if (gstin) body.gstin = gstin;
+    if (newC.dob) body.dob = newC.dob;
+    try { const { data } = await api.post('/customers', body); setCustomer(data); setNewC(null); setMsg(null); }
     catch (x) { if (x.response?.data?.customer) { setCustomer(x.response.data.customer); setNewC(null); } else setMsg({ type: 'err', text: errMsg(x) }); }
   };
 
@@ -281,13 +295,33 @@ export default function Billing() {
             {customer ? (
               <div className="flex items-center gap-3 rounded-lg bg-[#faf4e8] p-3">
                 <div className="grid h-10 w-10 shrink-0 place-items-center rounded-full text-sm font-extrabold text-white" style={{ background: GOLD }}>{(customer.name || '?').split(' ').map((w) => w[0]).slice(0, 2).join('').toUpperCase()}</div>
-                <div className="min-w-0 flex-1"><div className="truncate font-bold" style={{ color: MAROON }}>{customer.name}</div><div className="text-xs text-stone-500">{customer.phone}</div></div>
+                <div className="min-w-0 flex-1">
+                  <div className="truncate font-bold" style={{ color: MAROON }}>{customer.name}</div>
+                  <div className="text-xs text-stone-500">{customer.phone}</div>
+                  {customer.gstin && <div className="text-[11px] text-stone-500">GST: {customer.gstin}</div>}
+                  {customer.pan && <div className="text-[11px] text-stone-500">PAN: {customer.pan}</div>}
+                </div>
                 <button className="text-xs font-semibold text-red-700 underline" onClick={() => setCustomer(null)}>Remove</button>
               </div>
             ) : newC ? (
               <form onSubmit={addCustomer} className="space-y-2">
                 <input aria-label="Customer name" className={input} placeholder="Name" required value={newC.name} onChange={(e) => setNewC({ ...newC, name: e.target.value })} />
                 <input aria-label="Customer phone" className={input} placeholder="Phone" inputMode="tel" required value={newC.phone} onChange={(e) => setNewC({ ...newC, phone: e.target.value })} />
+                <textarea aria-label="Customer address" className={input} rows={2} placeholder="Address" value={newC.address} onChange={(e) => setNewC({ ...newC, address: e.target.value })} />
+                <div className="grid grid-cols-2 gap-2">
+                  <div>
+                    <label className={lab} htmlFor="pan">PAN</label>
+                    <input id="pan" className={`${input} uppercase`} placeholder="ABCDE1234F" maxLength={10} value={newC.pan} onChange={(e) => setNewC({ ...newC, pan: e.target.value.toUpperCase() })} />
+                  </div>
+                  <div>
+                    <label className={lab} htmlFor="dob">Date of birth</label>
+                    <input id="dob" type="date" className={input} max={new Date().toISOString().slice(0, 10)} value={newC.dob} onChange={(e) => setNewC({ ...newC, dob: e.target.value })} />
+                  </div>
+                </div>
+                <div>
+                  <label className={lab} htmlFor="gstin">GST number (optional)</label>
+                  <input id="gstin" className={`${input} uppercase`} placeholder="15-character GSTIN" maxLength={15} value={newC.gstin} onChange={(e) => setNewC({ ...newC, gstin: e.target.value.toUpperCase() })} />
+                </div>
                 <div className="flex gap-2"><button className={btnMain} style={{ background: MAROON }}>Save customer</button><button type="button" className={btnGhost} onClick={() => setNewC(null)}>Cancel</button></div>
               </form>
             ) : (
@@ -296,7 +330,7 @@ export default function Billing() {
                 {found.map((c) => <button key={c._id} className="block w-full rounded-lg border border-[#f0e6d4] p-2 text-left text-sm hover:bg-[#faf4e8]" onClick={() => { setCustomer(c); setCq(''); setFound([]); }}>{c.name} · {c.phone}</button>)}
                 <div className="flex items-center justify-between text-xs">
                   <label className="flex items-center gap-2 text-stone-600"><input type="checkbox" checked readOnly /> Walk-in (anonymous)</label>
-                  {can('customers.write') && <button className="font-semibold underline" style={{ color: MAROON }} onClick={() => setNewC({ name: '', phone: cq.replace(/\D/g, '') })}>+ New customer</button>}
+                  {can('customers.write') && <button className="font-semibold underline" style={{ color: MAROON }} onClick={() => setNewC({ ...EMPTY_CUSTOMER, phone: cq.replace(/\D/g, '') })}>+ New customer</button>}
                 </div>
               </>
             )}
