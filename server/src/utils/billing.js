@@ -77,6 +77,13 @@ function applyLineEdits(items, lineEdits) {
       note('stoneValue', Number(orig.stoneValue) || 0, e.stoneValue);
     }
 
+    // Purity: the bill is priced at the rate of the new purity (that rate must be set for today).
+    if (e.purity !== undefined) {
+      if (orig.metal === 'artificial') throw new HttpError(400, `${orig.barcode} is artificial jewellery and has no purity`);
+      item.purity = e.purity;
+      note('purity', orig.purity, e.purity);
+    }
+
     if (e.name !== undefined) {
       item.name = e.name;
       note('name', orig.name, e.name);
