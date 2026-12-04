@@ -11,14 +11,14 @@ const karatOf = (purity) => {
   return m ? Number(m[1]) : null;
 };
 
+// Sizes grow and shrink with the screen width, so every rate always fits on one line.
 function Item({ label, value, est }) {
   return (
-    <li className="flex shrink-0 items-baseline gap-1" title={est ? 'Estimated from the saved rate' : undefined}>
-      <span className="text-[11px] font-semibold capitalize text-slate-600">{label}</span>
-      <span className={`text-[13px] font-extrabold ${est ? 'text-gold-deep/70' : 'text-gold-deep'}`}>
+    <li className="flex shrink-0 items-baseline gap-1 whitespace-nowrap" title={est ? 'Estimated from the saved rate' : undefined}>
+      <span className="font-semibold capitalize text-slate-600" style={{ fontSize: 'clamp(9px, 0.72vw, 12px)' }}>{label}</span>
+      <span className={`font-extrabold ${est ? 'text-gold-deep/70' : 'text-gold-deep'}`} style={{ fontSize: 'clamp(10px, 0.85vw, 14px)' }}>
         {value ? `${est ? '~' : ''}₹${value.toLocaleString('en-IN')}` : 'Not set'}
       </span>
-      <span className="text-[10px] text-slate-500">/g</span>
     </li>
   );
 }
@@ -61,10 +61,15 @@ export default function RateStrip() {
     ...others.map((r) => ({ key: `${r._id.metal}-${r._id.purity}`, label: `${r._id.metal} ${r._id.purity}`, value: r.perGram, est: false })),
     ...gold.map((g) => ({ key: `gold-${g.k}`, label: `Gold ${g.k}K`, value: g.value, est: g.est })),
   ];
-  // Fixed strip on one line: no movement and no scroll bar. "~" marks a rate estimated from the saved one.
+  // Fixed strip on one line, spread across the full width: no movement, no scroll bar, nothing cut off.
+  // Only on a very narrow screen (a phone) do the last rates move to a second line instead of overlapping.
+  // "~" marks a rate estimated from the saved one. All rates are per gram.
   return (
-    <ul className="flex flex-nowrap items-center gap-x-4 overflow-hidden whitespace-nowrap">
-      {items.map((it) => <Item key={it.key} label={it.label} value={it.value} est={it.est} />)}
-    </ul>
+    <div className="flex items-baseline gap-3">
+      <span className="shrink-0 font-bold uppercase tracking-wide text-stone-500" style={{ fontSize: 'clamp(8px, 0.6vw, 10px)' }}>Rates ₹/g</span>
+      <ul className="flex min-w-0 flex-1 flex-wrap items-baseline justify-between gap-x-3">
+        {items.map((it) => <Item key={it.key} label={it.label} value={it.value} est={it.est} />)}
+      </ul>
+    </div>
   );
 }
