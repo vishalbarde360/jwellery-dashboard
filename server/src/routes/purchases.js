@@ -155,6 +155,7 @@ router.post('/:id/confirm', need('stock.receive'), async (req, res, next) => {
               metal: product.metal, purity: product.purity, hsn: product.hsn,
               grossWeight: gross, stoneWeight: stone, netWeight: net,
               stoneValue: num(x.stoneValue, Number(line.stoneValue)) || 0, costPrice: cost,
+              priceMethod: product.defaultPriceMethod || 'weight',
               wastagePercent: product.defaultWastagePercent, makingType: product.defaultMakingType, makingValue: product.defaultMakingValue,
               branch: req.user.branch, status: 'available',
             }],
