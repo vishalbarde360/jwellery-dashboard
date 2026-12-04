@@ -1,7 +1,7 @@
-const cheerio = require('cheerio'); // npm i cheerio
+const cheerio = require('cheerio');
 
 const URL = 'https://allindiabullion.com/gold-rate/maharashtra/nagpur';
-const CACHE_MS = 60 * 1000; // 1 minute cache
+const CACHE_MS = 60 * 1000;
 
 let cache = { data: null, fetchedAt: 0 };
 
@@ -10,32 +10,34 @@ async function fetchFromAIB() {
     headers: {
       'User-Agent':
         'Mozilla/5.0 (Windows NT 10.0; Win64; x64) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/124.0 Safari/537.36',
-      'Accept': 'text/html,application/xhtml+xml',
+      Accept: 'text/html,application/xhtml+xml',
       'Accept-Language': 'en-IN,en;q=0.9',
     },
   });
   if (!res.ok) throw new Error(`AIB responded ${res.status}`);
-  const html = await res.text();
-  return parse(html);
+  return parse(await res.text());
 }
 
 function parse(html) {
   const $ = cheerio.load(html);
   const rates = [];
 
-  // TODO: selectors page inspect karun adjust kara (Right click > Inspect)
+  // NOTE: selectors AIB page nusar adjust karave lagtil
   $('table tr').each((_, tr) => {
-    const cells = $(tr).find('td').map((_, td) => $(td).text().trim()).get();
+    const cells = $(tr)
+      .find('td')
+      .map((_, td) => $(td).text().trim())
+      .get();
     if (cells.length >= 2 && /gold|silver|24|22|18/i.test(cells[0])) {
       const price = parseFloat(cells[1].replace(/[^\d.]/g, ''));
       if (!isNaN(price)) rates.push({ name: cells[0], price, unit: cells[2] || '' });
     }
   });
 
-  if (!rates.length) throw new Error('No rates parsed (selectors/blocked page?)');
+  if (!rates.length) throw new Error('No rates parsed (selectors wrong or page blocked)');
 
-  const updatedText = $('body').text().match(/updated[^\n]{0,40}/i)?.[0] || null;
-  return { rates, updatedAt: updatedText, source: 'AIB Nagpur' };
+  const updatedAt = $('body').text().match(/updated[^\n]{0,40}/i)?.[0]?.trim() || null;
+  return { rates, updatedAt, source: 'AIB Nagpur' };
 }
 
 async function getRates() {
@@ -48,11 +50,9 @@ async function getRates() {
     cache = { data, fetchedAt: now };
     return { ...data, stale: false };
   } catch (err) {
-    if (cache.data) {
-      // fail zala: junne successful rates stale label sobat
-      return { ...cache.data, stale: true, lastSuccessAt: cache.fetchedAt };
-    }
-    throw err; // pahili fetch fail
+    console.error('AIB fetch failed:', err.message);
+    if (cache.data) return { ...cache.data, stale: true, lastSuccessAt: cache.fetchedAt };
+    throw err;
   }
 }
 
