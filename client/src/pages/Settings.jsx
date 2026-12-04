@@ -37,6 +37,7 @@ export default function Settings() {
         <div className="md:col-span-2"><label className="label" htmlFor="s1">Shop name</label><input id="s1" required className="input" value={f.shopName || ''} onChange={set('shopName')} /></div>
         <div><label className="label" htmlFor="s2">GSTIN</label><input id="s2" className="input uppercase" value={f.gstin || ''} onChange={set('gstin')} placeholder="27ABCDE1234F1Z5" /></div>
         <div><label className="label" htmlFor="s3">Phone</label><input id="s3" className="input" value={f.phone || ''} onChange={set('phone')} /></div>
+        <div className="md:col-span-2"><label className="label" htmlFor="s7">Shop licence number</label><input id="s7" className="input uppercase" value={f.licenseNo || ''} onChange={set('licenseNo')} placeholder="Shop Act / trade licence number" /></div>
         <div className="md:col-span-2"><label className="label" htmlFor="s4">Address</label><input id="s4" className="input" value={f.address || ''} onChange={set('address')} /></div>
         <div><label className="label" htmlFor="s5">Time zone</label><input id="s5" className="input" value={f.timezone || ''} onChange={set('timezone')} /><p className="mt-1 text-xs text-slate-500">For example Asia/Kolkata. Dates on bills and reports follow this.</p></div>
         <div><label className="label" htmlFor="s6">Logo (PNG, JPG or WebP, under 200 KB)</label><input id="s6" type="file" accept="image/png,image/jpeg,image/webp" onChange={logo} className="text-sm" />
