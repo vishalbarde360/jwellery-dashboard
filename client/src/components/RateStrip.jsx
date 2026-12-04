@@ -1,20 +1,65 @@
 import { useEffect, useState } from 'react';
 import api from '../api';
 
+// Kontye karat ticker madhe dakhvaychet. Badalaych asel tar fakt hi line badla.
+const KARATS = [22, 20, 18, 14, 9];
+// Sagle 22 te 9 pahije tar: const KARATS = Array.from({ length: 14 }, (_, i) => 22 - i);
+
+// "22K" / 22 / "22" -> 22
+const karatOf = (purity) => {
+  const m = String(purity).match(/(\d+)/);
+  return m ? Number(m[1]) : null;
+};
+
+function Item({ label, value, est }) {
+  return (
+    <li className="flex shrink-0 items-baseline gap-2">
+      <span className="text-sm font-semibold capitalize text-slate-600">{label}</span>
+      <span className={`text-base font-extrabold ${est ? 'text-gold-deep/70' : 'text-gold-deep'}`}>
+        {value ? `${est ? '~' : ''}₹${value.toLocaleString('en-IN')}` : 'Not set'}
+      </span>
+      <span className="text-xs text-slate-500">per g{est ? ' (est.)' : ''}</span>
+    </li>
+  );
+}
+
 // Today's metal rates, always visible at the top of every screen.
 export default function RateStrip() {
   const [rates, setRates] = useState([]);
-  useEffect(() => { api.get('/rates/latest').then((r) => setRates(r.data)).catch(() => {}); }, []);
+  useEffect(() => {
+    api.get('/rates/latest').then((r) => setRates(r.data)).catch(() => {});
+  }, []);
 
   if (!rates.length) return <span className="text-sm text-slate-500">Today's rates not set</span>;
+
+  // DB madhe save aslele gold rates: { 22: 13000, 18: 9994 }
+  const saved = {};
+  rates.forEach((r) => {
+    if (String(r._id.metal).toLowerCase() === 'gold') {
+      const k = karatOf(r._id.purity);
+      if (k) saved[k] = r.perGram;
+    }
+  });
+
+  // 24K (pure) rate, kontya pan saved karat varun kadhla (22K la priority)
+  const baseK = saved[22] ? 22 : Object.keys(saved).map(Number).sort((a, b) => b - a)[0];
+  const pure = baseK ? (saved[baseK] * 24) / baseK : null;
+
+  const gold = KARATS.map((k) => {
+    if (saved[k]) return { k, value: saved[k], est: false };
+    if (pure) return { k, value: Math.round((pure * k) / 24), est: true };
+    return { k, value: null, est: false };
+  });
+
+  const others = rates.filter((r) => String(r._id.metal).toLowerCase() !== 'gold');
+
   return (
-    <ul className="flex flex-wrap items-center gap-x-6 gap-y-1">
-      {rates.map((r) => (
-        <li key={`${r._id.metal}-${r._id.purity}`} className="flex items-baseline gap-2">
-          <span className="text-sm font-semibold capitalize text-slate-600">{r._id.metal} {r._id.purity}</span>
-          <span className="text-base font-extrabold text-gold-deep">₹{r.perGram.toLocaleString('en-IN')}</span>
-          <span className="text-xs text-slate-500">per g</span>
-        </li>
+    <ul className="flex flex-nowrap items-center gap-x-6 overflow-x-auto whitespace-nowrap pb-1">
+      {others.map((r) => (
+        <Item key={`${r._id.metal}-${r._id.purity}`} label={`${r._id.metal} ${r._id.purity}`} value={r.perGram} />
+      ))}
+      {gold.map((g) => (
+        <Item key={g.k} label={`Gold ${g.k}K`} value={g.value} est={g.est} />
       ))}
     </ul>
   );
