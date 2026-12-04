@@ -61,27 +61,10 @@ export default function RateStrip() {
     ...others.map((r) => ({ key: `${r._id.metal}-${r._id.purity}`, label: `${r._id.metal} ${r._id.purity}`, value: r.perGram, est: false })),
     ...gold.map((g) => ({ key: `gold-${g.k}`, label: `Gold ${g.k}K`, value: g.value, est: g.est })),
   ];
-  const row = (copy) => (
-    <ul className="flex shrink-0 items-center gap-x-8 pr-8" aria-hidden={copy || undefined}>
-      {items.map((it) => <Item key={`${copy ? 'b' : 'a'}-${it.key}`} label={it.label} value={it.value} est={it.est} />)}
-    </ul>
-  );
-
-  // Moving ticker: the list is shown twice side by side and slides left in a loop, with no scroll bar.
-  // It stops while the mouse is on it, and stands still for people who turn off motion in their system settings.
+  // Fixed strip: no movement and no scroll bar. Rates wrap onto a second line on narrow screens.
   return (
-    <div className="rate-ticker relative overflow-hidden py-0.5"
-      style={{ maskImage: 'linear-gradient(90deg, transparent, #000 3%, #000 97%, transparent)', WebkitMaskImage: 'linear-gradient(90deg, transparent, #000 3%, #000 97%, transparent)' }}>
-      <style>{`
-        @keyframes rate-ticker-move { from { transform: translateX(0); } to { transform: translateX(-50%); } }
-        .rate-ticker-track { animation: rate-ticker-move ${Math.max(20, items.length * 4)}s linear infinite; }
-        .rate-ticker:hover .rate-ticker-track { animation-play-state: paused; }
-        @media (prefers-reduced-motion: reduce) { .rate-ticker-track { animation: none; flex-wrap: wrap; } .rate-ticker-track > ul:last-child { display: none; } }
-      `}</style>
-      <div className="rate-ticker-track flex w-max whitespace-nowrap">
-        {row(false)}
-        {row(true)}
-      </div>
-    </div>
+    <ul className="flex flex-wrap items-center gap-x-6 gap-y-1">
+      {items.map((it) => <Item key={it.key} label={it.label} value={it.value} est={it.est} />)}
+    </ul>
   );
 }
