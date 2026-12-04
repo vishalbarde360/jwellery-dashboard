@@ -7,9 +7,10 @@ const s = new mongoose.Schema(
     name: { type: String, required: true, trim: true },
     sku: { type: String, trim: true, uppercase: true },
     category: String,
-    metal: { type: String, enum: ['gold', 'silver', 'platinum', 'diamond', 'other'], required: true },
-    purity: { type: String, required: true },
-    hsn: { type: String, default: '7113' },
+    metal: { type: String, enum: ['gold', 'silver', 'platinum', 'diamond', 'other', 'artificial'], required: true },
+    // Artificial jewellery has no purity, so it may be empty only for that metal.
+    purity: { type: String, required: function purityNeeded() { return this.metal !== 'artificial'; }, default: '' },
+    hsn: { type: String, default: '7113' }, // artificial (imitation) jewellery is HSN 7117: set when the product is created
     defaultPriceMethod: { type: String, enum: ['weight', 'gross_weight', 'fixed'], default: 'weight' },
     defaultWastagePercent: { type: Number, default: 0 },
     defaultMakingType: { type: String, enum: ['percent', 'per_gram', 'fixed'], default: 'percent' },
