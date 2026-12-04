@@ -42,7 +42,64 @@ export function parsePlaceOfSupply(v) {
   return s;
 }
 
-export async function quote({ codes, discount, overrides = {}, role, session, placeOfSupply }) {
+const r3 = (n) => Math.round(Number(n) * 1000) / 1000;
+const same = (a, b) => (typeof a === 'number' || typeof b === 'number' ? r3(a ?? 0) === r3(b ?? 0) : String(a ?? '') === String(b ?? ''));
+
+// Applies a manager's line edits to COPIES of the items. The stock records are never changed.
+// Returns the edited items (same order) and, for each edited barcode, what changed: { reason, changes: { field: { from, to } } }.
+function applyLineEdits(items, lineEdits) {
+  const byCode = new Map(lineEdits.map((e) => [e.barcode, e]));
+  const editsByCode = {};
+
+  const edited = items.map((orig) => {
+    const e = byCode.get(orig.barcode);
+    if (!e) return orig;
+
+    const item = { ...orig };
+    const changes = {};
+    const note = (field, from, to) => { if (!same(from, to)) changes[field] = { from, to }; };
+
+    // Weights: gross is always net + stone, so any price method (net or gross) works out from consistent numbers.
+    const origNet = Number(orig.netWeight) || 0;
+    const origStone = orig.stoneWeight !== undefined && orig.stoneWeight !== null ? Number(orig.stoneWeight) : Math.max((Number(orig.grossWeight) || 0) - origNet, 0);
+    const net = e.netWeight !== undefined ? e.netWeight : origNet;
+    const stone = e.stoneWeight !== undefined ? e.stoneWeight : origStone;
+    if (e.netWeight !== undefined || e.stoneWeight !== undefined) {
+      item.netWeight = r3(net);
+      item.stoneWeight = r3(stone);
+      item.grossWeight = r3(net + stone);
+      note('netWeight', origNet, item.netWeight);
+      note('stoneWeight', r3(origStone), item.stoneWeight);
+    }
+
+    if (e.stoneValue !== undefined) {
+      item.stoneValue = e.stoneValue;
+      note('stoneValue', Number(orig.stoneValue) || 0, e.stoneValue);
+    }
+
+    if (e.name !== undefined) {
+      item.name = e.name;
+      note('name', orig.name, e.name);
+    }
+
+    // Making: the screen sends the new making as one value. Wastage is cleared so it is not counted twice.
+    if (e.makingType !== undefined || e.makingValue !== undefined) {
+      const type = e.makingType !== undefined ? e.makingType : orig.makingType;
+      const value = e.makingValue !== undefined ? e.makingValue : orig.makingValue;
+      item.makingType = type;
+      item.makingValue = value;
+      item.wastagePercent = 0;
+      note('making', `${orig.makingType || ''} ${orig.makingValue ?? ''}`.trim(), `${type} ${value}`.trim());
+    }
+
+    if (Object.keys(changes).length) editsByCode[orig.barcode] = { reason: e.reason, changes };
+    return item;
+  });
+
+  return { edited, editsByCode };
+}
+
+export async function quote({ codes, discount, overrides = {}, lineEdits = [], role, session, placeOfSupply }) {
   const opt = (q) => (session ? q.session(session) : q);
 
   const found = new Map((await opt(Item.find({ barcode: { $in: codes } }).lean())).map((i) => [i.barcode, i]));
@@ -54,10 +111,14 @@ export async function quote({ codes, discount, overrides = {}, role, session, pl
   const ordered = codes.map((c) => found.get(c));
 
   if (Object.keys(overrides).length && !can(role, 'price.override')) throw new HttpError(403, 'Changing a price needs manager approval');
+  if (lineEdits.length && !can(role, 'price.override')) throw new HttpError(403, 'Changing a bill line needs manager approval');
+
+  // Edits are applied to copies, so stock records stay as they are; the bill is priced from the edited copies.
+  const { edited, editsByCode } = applyLineEdits(ordered, lineEdits);
 
   const settings = (await opt(Setting.findOne().lean())) || {};
   const rateMap = {};
-  for (const key of new Set(ordered.filter((i) => (i.priceMethod || 'weight') !== 'fixed').map((i) => `${i.metal}|${i.purity}`))) {
+  for (const key of new Set(edited.filter((i) => (i.priceMethod || 'weight') !== 'fixed').map((i) => `${i.metal}|${i.purity}`))) {
     const [metal, purity] = key.split('|');
     const r = await opt(Rate.findOne({ metal, purity }).sort({ createdAt: -1 }).lean());
     if (!r) throw new HttpError(422, `Set today's ${metal} ${purity} rate first`);
@@ -65,7 +126,10 @@ export async function quote({ codes, discount, overrides = {}, role, session, pl
   }
   const shopState = settings.stateCode || String(settings.gstin || '').slice(0, 2) || undefined;
   const interState = Boolean(placeOfSupply && shopState && placeOfSupply !== shopState);
-  const calc = buildLines(ordered, (i) => rateMap[`${i.metal}|${i.purity}`], settings, discount, overrides, interState);
+  const calc = buildLines(edited, (i) => rateMap[`${i.metal}|${i.purity}`], settings, discount, overrides, interState);
+
+  // Attach what was edited to each line, so it is saved on the bill and written to the audit log.
+  calc.lines = calc.lines.map((l) => (editsByCode[l.item.barcode] ? { ...l, edits: editsByCode[l.item.barcode] } : l));
 
   if (discount > 0) {
     if (discount >= calc.subtotal) throw new HttpError(400, 'Discount must be less than the bill value');
