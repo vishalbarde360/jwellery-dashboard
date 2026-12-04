@@ -33,7 +33,18 @@ export default function Customers() {
     try { await api.post('/customers', body); setF(EMPTY); setMsg({ type: 'ok', text: 'Customer added' }); load(); }
     catch (x) { setMsg({ type: 'err', text: errMsg(x) }); }
   };
+
   const open = async (id) => { try { setSel((await api.get(`/customers/${id}`)).data); } catch (x) { setMsg({ type: 'err', text: errMsg(x) }); } };
+
+  const remove = async (c) => {
+    if (!window.confirm(`Delete customer "${c.name}" (${c.phone})? This cannot be undone.`)) return;
+    try {
+      await api.delete(`/customers/${c._id}`);
+      if (sel?.customer?._id === c._id) setSel(null);
+      setMsg({ type: 'ok', text: 'Customer deleted' });
+      load();
+    } catch (x) { setMsg({ type: 'err', text: errMsg(x) }); }
+  };
 
   return (
     <div className="space-y-6">
@@ -52,9 +63,24 @@ export default function Customers() {
         </form>
       )}
       <input aria-label="Search customers" className="input !w-80" placeholder="Search name, phone, PAN or GST" value={q} onChange={(e) => setQ(e.target.value)} />
-      <Table head={['Name', 'Phone', 'GST number', '']} min={520}>
-        {list.map((c) => <tr key={c._id} className="border-b border-paper-line"><td className="p-3 font-semibold">{c.name}</td><td className="p-3">{c.phone}</td><td className="p-3 text-slate-500">{c.gstin || '—'}</td><td className="p-3 text-right"><button className="btn-ghost !py-1" onClick={() => open(c._id)}>Details</button></td></tr>)}
-        {!list.length && <tr><td className="p-4 text-slate-500" colSpan={4}>No customers found.</td></tr>}
+      <Table head={['Name', 'Phone', 'Date of birth', 'PAN', 'GST number', 'Address', '']} min={1000}>
+        {list.map((c) => (
+          <tr key={c._id} className="border-b border-paper-line">
+            <td className="p-3 font-semibold">{c.name}</td>
+            <td className="p-3">{c.phone}</td>
+            <td className="p-3 text-slate-600">{c.dob ? fmtDate(c.dob, settings.timezone) : '—'}</td>
+            <td className="p-3 font-mono text-slate-600">{c.pan || '—'}</td>
+            <td className="p-3 font-mono text-slate-600">{c.gstin || '—'}</td>
+            <td className="max-w-[220px] truncate p-3 text-slate-600" title={c.address || ''}>{c.address || '—'}</td>
+            <td className="whitespace-nowrap p-3 text-right">
+              <button className="btn-ghost !py-1" onClick={() => open(c._id)}>Details</button>
+              {can('customers.write') && (
+                <button className="btn-ghost !py-1 ml-2 !text-[#9b1c1c]" onClick={() => remove(c)}>Delete</button>
+              )}
+            </td>
+          </tr>
+        ))}
+        {!list.length && <tr><td className="p-4 text-slate-500" colSpan={7}>No customers found.</td></tr>}
       </Table>
       {sel && (
         <section className="card p-4">
