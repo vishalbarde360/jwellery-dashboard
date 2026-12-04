@@ -1,16 +1,12 @@
-import { Fragment } from 'react';
+import { useState } from 'react';
 import { money } from '../status';
 import { fmtDateTime } from '../format';
 import { useAuth } from '../context/AuthContext';
 
-const MAROON = '#521B24';
-const GOLD = '#B58A2E';
-const CREAM = '#FBF6EE';
 
 const n2 = (v) => Number(v || 0).toLocaleString('en-IN', { minimumFractionDigits: 2, maximumFractionDigits: 2 });
 const w3 = (v) => (v === undefined || v === null || v === '' ? '' : Number(v).toFixed(3));
 const hsnOf = (l) => l.hsn || (l.metal === 'artificial' ? '7117' : '7113');
-const stoneOf = (l) => Math.max(Math.round((Number(l.grossWeight || 0) - Number(l.netWeight || 0)) * 1000) / 1000, 0);
 const taxableOf = (l) => Number(l.breakup?.subtotal ?? l.total ?? 0);
 
 // Amount in words, Indian system (lakh, crore). 24500 -> "Twenty Four Thousand Five Hundred Rupees Only"
@@ -36,7 +32,51 @@ export function amountInWords(amount) {
   return `${[rupees, paise].filter(Boolean).join(' and ')} Only`;
 }
 
-/* ───────────────────────── A4 tax invoice (jewellery style) ───────────────────────── */
+/* ───────────────────────── A4 tax invoice (same layout as the shop's printed bill) ───────────────────────── */
+// Printed at the very top of the bill. Change the city to your own.
+const JURISDICTION = 'SUBJECT TO LOCAL JURISDICTION';
+const BROWN = '#3b2414';
+const GOLD_TEXT = '#f4c95d';
+
+const fmtDate = (d, tz) => new Intl.DateTimeFormat('en-GB', { timeZone: tz, day: '2-digit', month: '2-digit', year: 'numeric' }).format(new Date(d));
+const fmtShortDate = (d, tz) => new Intl.DateTimeFormat('en-GB', { timeZone: tz, day: '2-digit', month: '2-digit', year: '2-digit' }).format(new Date(d));
+const fmtTime = (d, tz) => new Intl.DateTimeFormat('en-US', { timeZone: tz, hour: 'numeric', minute: '2-digit', second: '2-digit', hour12: true }).format(new Date(d)).replace(/\s/g, '');
+
+// Gold necklace drawing for the left of the header (drawn in code, no image file needed).
+function NecklaceArt({ className = '' }) {
+  const beads = Array.from({ length: 13 }, (_, i) => {
+    const t = Math.PI * (0.08 + (0.84 * i) / 12);
+    return [60 - 50 * Math.cos(t), 8 + 38 * Math.sin(t)];
+  });
+  return (
+    <svg viewBox="0 0 120 80" className={className} aria-hidden>
+      <defs>
+        <linearGradient id="nkGold" x1="0" y1="0" x2="1" y2="1"><stop offset="0" stopColor="#fff1b8" /><stop offset=".45" stopColor="#e9b949" /><stop offset="1" stopColor="#9a6512" /></linearGradient>
+        <radialGradient id="nkRuby" cx=".35" cy=".35" r=".7"><stop offset="0" stopColor="#ff8a8a" /><stop offset="1" stopColor="#8b0a1a" /></radialGradient>
+      </defs>
+      <path d="M8 6 Q60 80 112 6" fill="none" stroke="url(#nkGold)" strokeWidth="3" />
+      <path d="M14 6 Q60 70 106 6" fill="none" stroke="url(#nkGold)" strokeWidth="1.4" />
+      {beads.map(([x, y], i) => (
+        <g key={i}>
+          <circle cx={x} cy={y} r={i % 2 ? 3.2 : 4.2} fill="url(#nkGold)" stroke="#7a4a0c" strokeWidth=".5" />
+          {i % 2 === 0 && <circle cx={x} cy={y} r="1.6" fill="url(#nkRuby)" />}
+        </g>
+      ))}
+      <path d="M60 46 L70 58 L60 76 L50 58 Z" fill="url(#nkGold)" stroke="#7a4a0c" strokeWidth=".8" />
+      <circle cx="60" cy="60" r="4.5" fill="url(#nkRuby)" stroke="#fff1b8" strokeWidth=".8" />
+    </svg>
+  );
+}
+
+// Optional images: put these files in client/public. If a file is missing, nothing shows in its place.
+//   bill-left.png  = your own jewellery photo for the left of the header (else the drawn necklace is used)
+//   bis-logo.png   = the BIS hallmark logo (only if your shop is BIS registered)
+function OptionalImg({ src, className, fallback = null }) {
+  const [ok, setOk] = useState(true);
+  if (!ok) return fallback;
+  return <img src={src} alt="" className={className} onError={() => setOk(false)} />;
+}
+
 function A4Invoice({ invoice, shop, logo, tz, copy, detailed }) {
   const lines = invoice.lines || [];
   const cust = invoice.customer || {};
@@ -45,142 +85,163 @@ function A4Invoice({ invoice, shop, logo, tz, copy, detailed }) {
   const subtotal = Number(invoice.subtotal || 0);
   const discount = Number(invoice.discount || 0);
   const gst = Number(invoice.gst || 0);
+  const igst = Number(invoice.igst || 0);
+  const cgst = igst > 0 ? 0 : Number(invoice.cgst ?? gst / 2);
+  const sgst = igst > 0 ? 0 : Number(invoice.sgst ?? gst - gst / 2);
   const roundOff = Math.round((Number(invoice.grandTotal || 0) - (subtotal - discount + gst)) * 100) / 100;
-  const totPcs = lines.length;
-  const totGross = lines.reduce((t, l) => t + Number(l.grossWeight || 0), 0);
   const totNet = lines.reduce((t, l) => t + Number(l.netWeight || 0), 0);
-  const payBy = (m) => (invoice.payments || []).filter((p) => p.mode === m).reduce((t, p) => t + Number(p.amount || 0), 0);
-  const upiRef = (invoice.payments || []).filter((p) => p.mode === 'upi' && p.ref).map((p) => p.ref).join(', ');
+  const balance = Math.max(Math.round((Number(invoice.grandTotal || 0) - Number(invoice.amountPaid ?? invoice.grandTotal ?? 0)) * 100) / 100, 0);
+  const at = invoice.createdAt || new Date();
+  const name = (shop.name || 'Avira Jewellers').toUpperCase();
 
-  const cell = 'border border-[#c9b48a] px-1.5 py-1';
-  const head = `${cell} text-[10px] font-bold uppercase leading-tight text-white`;
-  const row = (k, v) => (
-    <div className="flex gap-2"><span className="w-20 shrink-0 font-semibold">{k}</span><span>: {v || ''}</span></div>
+  // Payment modes the way the shop writes them: By Cash / RTGS / UPI / Card, only the ones used.
+  const MODE = { cash: 'By Cash', bank: 'RTGS', upi: 'UPI', card: 'Card' };
+  const paid = Object.keys(MODE)
+    .map((m) => [m, (invoice.payments || []).filter((p) => p.mode === m).reduce((t, p) => t + Number(p.amount || 0), 0)])
+    .filter(([, v]) => v > 0);
+
+  const B = '1px solid #1f1f1f';
+  const th = 'px-1 py-1 text-center align-middle text-[10.5px] font-normal leading-tight';
+  const td = 'px-1.5 py-0.5 align-top';
+  const vline = { borderLeft: B };
+  const info = (k, v, w = 'w-[68px]') => (
+    <div className="flex"><span className={`${w} shrink-0`}>{k}</span><span>: {v || ''}</span></div>
   );
 
   return (
-    <div className="text-[11px] leading-snug text-slate-900" style={{ border: `2px solid ${MAROON}` }}>
-      {/* Shop header */}
-      <div className="relative px-4 py-3 text-center" style={{ background: MAROON, color: '#F3E8CC' }}>
-        {logo && <img src={logo} alt="" className="absolute left-3 top-1/2 h-14 -translate-y-1/2 rounded bg-white/90 p-1" />}
-        <div className="text-[10px] tracking-[0.3em]" style={{ color: GOLD }}>|| श्री ||</div>
-        <div className="text-3xl font-extrabold tracking-wide" style={{ color: '#E9C979' }}>{(shop.name || 'Avira Jewellers').toUpperCase()}</div>
-        {shop.address && <div className="mt-0.5 text-[11px]">{shop.address}</div>}
-        {shop.phone && <div className="text-[11px] font-semibold">Mob: {shop.phone}</div>}
-        {copy && <div className="absolute right-3 top-2 rounded border border-dashed border-[#E9C979] px-2 py-0.5 text-[9px] font-bold tracking-widest">DUPLICATE COPY</div>}
-      </div>
-      <div className="h-1" style={{ background: GOLD }} />
-
-      {/* Customer + invoice details */}
-      <div className="grid grid-cols-2" style={{ borderBottom: `1px solid ${MAROON}` }}>
-        <div className="space-y-0.5 p-2" style={{ borderRight: `1px solid ${MAROON}` }}>
-          {row('Name', (cust.name || 'Walk-in customer').toUpperCase())}
-          {row('Address', (cust.address || '').toUpperCase())}
-          {row('Mobile No', cust.phone)}
-          {showPan && row('PAN No', cust.pan)}
-          {row('GST No', cust.gstin || 'NA')}
-        </div>
-        <div className="p-2">
-          <div className="mb-1 text-center text-sm font-extrabold tracking-wider" style={{ color: MAROON }}>TAX INVOICE</div>
-          <div className="space-y-0.5">
-            {row('GSTIN No', shop.gstin)}
-            {row('Invoice No', <b>{invoice.invoiceNo}</b>)}
-            {row('Date & Time', invoice.createdAt ? fmtDateTime(invoice.createdAt, tz) : '')}
+    <div className="font-sans text-[11px] leading-snug text-black">
+      {/* ───── Header banner ───── */}
+      <div className="relative overflow-hidden px-4 pb-2 pt-1.5"
+        style={{ background: `radial-gradient(ellipse at 50% 40%, #6b4423 0%, ${BROWN} 55%, #1e120a 100%)`, color: '#fff' }}>
+        <div className="text-center text-[11px] font-bold tracking-wide">{JURISDICTION}</div>
+        <div className="text-center text-[10px]">|| श्री ||</div>
+        <div className="flex items-center justify-between gap-3">
+          <div className="flex w-40 shrink-0 justify-start">
+            <OptionalImg src="/bill-left.png" className="h-20 w-36 object-contain" fallback={<NecklaceArt className="h-20 w-32 drop-shadow-[0_2px_3px_rgba(0,0,0,.6)]" />} />
+          </div>
+          <div className="text-center text-[40px] font-black leading-none tracking-wide"
+            style={{ color: GOLD_TEXT, textShadow: '0 2px 0 #7a4a12, 0 3px 6px rgba(0,0,0,.6)', fontFamily: '"Noto Serif Devanagari", Georgia, serif' }}>
+            {name}
+          </div>
+          <div className="flex w-40 shrink-0 items-center justify-end gap-2">
+            {logo && <img src={logo} alt="Logo" className="h-16 w-16 rounded-full object-contain" />}
+            <OptionalImg src="/bis-logo.png" className="h-14 w-14 rounded bg-white object-contain p-0.5" />
           </div>
         </div>
+        <div className="mt-1 flex items-end justify-between gap-3 text-[11px]">
+          <div className="w-44 font-bold">{shop.phone && <>☎ {shop.phone}</>}</div>
+          <div className="flex-1 text-center font-semibold">{shop.address}</div>
+          <div className="w-44 text-right text-[9px] leading-tight">
+            {shop.licenseNo && <div>Lic No : {shop.licenseNo}</div>}
+            {shop.gstin && <div>GSTIN No : {shop.gstin}</div>}
+          </div>
+        </div>
+        {copy && <div className="absolute right-3 top-1.5 border border-dashed border-white px-1.5 text-[9px] font-bold tracking-widest">DUPLICATE</div>}
       </div>
 
-      {/* Items */}
-      <table className="w-full border-collapse">
-        <thead style={{ background: MAROON }}>
-          <tr>
-            <th className={head}>HSN Code</th>
-            <th className={`${head} text-left`}>Particulars</th>
-            <th className={head}>HUID</th>
-            <th className={head}>Purity</th>
-            <th className={head}>Pcs</th>
-            <th className={head}>Stone Wt</th>
-            <th className={head}>Net Wt</th>
-            <th className={head}>Taxable Amt</th>
-          </tr>
-        </thead>
-        <tbody>
-          {lines.map((l) => (
-            <Fragment key={l.barcode}>
-              <tr className="align-top">
-                <td className={`${cell} text-center`}>{hsnOf(l)}</td>
-                <td className={cell}><div className="font-semibold uppercase">{l.name}</div><div className="text-[9px] text-slate-500">{l.barcode}</div></td>
-                <td className={`${cell} text-center`}>{l.huid || ''}</td>
-                <td className={`${cell} text-center`}>{l.purity}</td>
-                <td className={`${cell} text-center`}>1</td>
-                <td className={`${cell} text-right`}>{w3(stoneOf(l))}</td>
-                <td className={`${cell} text-right`}>{w3(l.netWeight)}</td>
-                <td className={`${cell} text-right font-semibold`}>{n2(taxableOf(l))}</td>
+      {/* ───── Bill body: one bordered box like the printed bill ───── */}
+      <div className="relative mt-2" style={{ border: B }}>
+        {/* Customer and invoice details */}
+        <div className="flex justify-between px-2 py-1.5" style={{ borderBottom: B }}>
+          <div className="space-y-px">
+            {info('Name', <b>{(cust.name || 'Walk-in customer').toUpperCase()}</b>)}
+            {info('Address', (cust.address || '').toUpperCase())}
+            <div className="h-2" />
+            {info('Mobile No', cust.phone)}
+            {showPan ? info('PAN No.', cust.pan) : null}
+            {info('GST No', cust.gstin || 'NA')}
+          </div>
+          <div className="w-[270px] space-y-px">
+            <div className="pl-14 text-[12px] font-bold">TAX INVOICE</div>
+            {info('GSTN No.', <b>{shop.gstin}</b>, 'w-[80px]')}
+            {info('H.M.Lic. No', <b>{shop.licenseNo}</b>, 'w-[80px]')}
+            {info('Invoice No.', <b>{invoice.invoiceNo}</b>, 'w-[80px]')}
+            {info('Date & Time', <b>{fmtDate(at, tz)}&nbsp;&nbsp;{fmtTime(at, tz)}</b>, 'w-[80px]')}
+          </div>
+        </div>
+
+        {/* Items: vertical lines only, tall body, totals row at the bottom */}
+        <div className="relative">
+          {logo && <img src={logo} alt="" aria-hidden className="pointer-events-none absolute left-1/2 top-1/2 h-40 w-40 -translate-x-1/2 -translate-y-1/2 object-contain opacity-[0.07]" />}
+          <table className="relative w-full border-collapse">
+            <colgroup>
+              <col style={{ width: '9%' }} /><col style={{ width: '33%' }} /><col style={{ width: '15%' }} />
+              <col style={{ width: '9%' }} /><col style={{ width: '6%' }} /><col style={{ width: '12%' }} /><col style={{ width: '16%' }} />
+            </colgroup>
+            <thead>
+              <tr style={{ borderBottom: B }}>
+                <th className={`${th} text-left`}>HSN<br />Code</th>
+                <th className={`${th} text-left`} style={vline}>Particulars</th>
+                <th className={th} style={vline}>HUID</th>
+                <th className={th} style={vline}>Purity</th>
+                <th className={th} style={vline}>Pcs</th>
+                <th className={th} style={vline}>Net<br />Wt.</th>
+                <th className={th} style={vline}>Taxable<br />Amt</th>
               </tr>
-            </Fragment>
-          ))}
-          {/* Empty rows so a short bill still looks like a full invoice */}
-          {Array.from({ length: Math.max(0, 6 - lines.length) }).map((_, i) => (
-            <tr key={`e${i}`} className="h-6">{Array.from({ length: 8 }).map((__, j) => <td key={j} className={cell} />)}</tr>
-          ))}
-          <tr className="font-bold" style={{ background: CREAM }}>
-            <td className={cell} colSpan={4}>Total</td>
-            <td className={`${cell} text-center`}>{totPcs}</td>
-            <td className={`${cell} text-right`}>{w3(Math.max(totGross - totNet, 0))}</td>
-            <td className={`${cell} text-right`}>{w3(totNet)}</td>
-            <td className={`${cell} text-right`}>{n2(subtotal)}</td>
-          </tr>
-        </tbody>
-      </table>
+            </thead>
+            <tbody>
+              {lines.map((l, i) => (
+                <tr key={l.barcode} className={i === 0 ? '[&>td]:pt-1.5' : ''}>
+                  <td className={td}>{hsnOf(l)}</td>
+                  <td className={`${td} uppercase`} style={vline}>{l.name}</td>
+                  <td className={`${td} text-center`} style={vline}>{l.huid || ''}</td>
+                  <td className={`${td} text-center`} style={vline}>{l.purity}</td>
+                  <td className={`${td} text-center`} style={vline}>1</td>
+                  <td className={`${td} text-right`} style={vline}>{w3(l.netWeight)}</td>
+                  <td className={`${td} text-right`} style={vline}>{n2(taxableOf(l))}</td>
+                </tr>
+              ))}
+              {/* Blank space so the table is always the same height, like the printed bill */}
+              <tr style={{ height: `${Math.max(150, 260 - lines.length * 20)}px` }}>
+                <td /><td style={vline} /><td style={vline} /><td style={vline} /><td style={vline} /><td style={vline} /><td style={vline} />
+              </tr>
+              <tr style={{ borderTop: B, borderBottom: B }}>
+                <td className={td} /><td className={td} style={vline} /><td className={td} style={vline} /><td className={td} style={vline} />
+                <td className={td} style={vline} />
+                <td className={`${td} text-right`} style={vline}>{w3(totNet)}</td>
+                <td className={`${td} text-right`} style={vline}>{n2(subtotal)}</td>
+              </tr>
+            </tbody>
+          </table>
+        </div>
 
-      {/* Amount in words */}
-      <div className="px-2 py-1.5 font-semibold" style={{ borderBottom: `1px solid ${MAROON}` }}>
-        Rs. in words: <span className="font-bold" style={{ color: MAROON }}>{amountInWords(invoice.grandTotal)}</span>
-      </div>
-
-      {/* Payment + tax summary */}
-      <div className="grid grid-cols-[1fr_15rem]" style={{ borderBottom: `1px solid ${MAROON}` }}>
-        <div className="space-y-1 p-2" style={{ borderRight: `1px solid ${MAROON}` }}>
-          <div className="font-bold" style={{ color: MAROON }}>Payment details</div>
-          <div className="grid grid-cols-2 gap-x-4 gap-y-0.5">
-            <div>By Cash: <b>{n2(payBy('cash'))}</b></div>
-            <div>By UPI: <b>{n2(payBy('upi'))}</b>{upiRef && <span className="text-slate-500"> ({upiRef})</span>}</div>
-            <div>By Card: <b>{n2(payBy('card'))}</b></div>
-            <div>RTGS / Bank: <b>{n2(payBy('bank'))}</b></div>
+        {/* Words, narration, payment on the left. Tax summary on the right. */}
+        <div className="flex">
+          <div className="flex-1">
+            <div className="px-2 py-0.5" style={{ borderBottom: B }}>Rs.: {amountInWords(invoice.grandTotal)}</div>
+            <div className="px-2 py-0.5" style={{ borderBottom: B }}>Narration :</div>
+            <div className="flex gap-10 px-2 pt-1 pl-10">
+              {paid.length
+                ? paid.map(([m, v]) => <div key={m} className="text-center leading-tight"><div>{MODE[m]}</div><div>{n2(v)}</div></div>)
+                : <div className="text-center leading-tight"><div>By Cash</div><div>{n2(0)}</div></div>}
+            </div>
+            <div className="px-2 pt-2">Dt: {fmtShortDate(at, tz)} [On -] Description : {(cust.name || '').toUpperCase()}</div>
+            <div className="px-2 pb-1">IRN No :</div>
           </div>
-          <div className="pt-1">Description: {(cust.name || '').toUpperCase()}</div>
-          <div className="pt-2 text-[9px] text-slate-500">
-            Goods once sold will be exchanged as per shop policy. Subject to local jurisdiction.
+          <div className="w-[210px]" style={{ borderLeft: B }}>
+            <div className="px-1.5 py-0.5 leading-tight">
+              {[
+                [`ADD CGST ${gstPct / 2}%`, cgst],
+                [`ADD SGST ${gstPct / 2}%`, sgst],
+                [`ADD IGST ${gstPct}%`, igst],
+                ['Less Disc.', discount],
+                ['Round Off', roundOff],
+              ].map(([k, v]) => <div key={k} className="flex justify-between"><span>{k}</span><span>{n2(v)}</span></div>)}
+            </div>
+            <div className="flex justify-between px-1.5 py-0.5 font-bold" style={{ borderTop: B }}>
+              <span>Net Payable</span><span>{n2(invoice.grandTotal)}</span>
+            </div>
           </div>
         </div>
-        <div className="p-2">
-          <dl className="space-y-0.5">
-            <div className="flex justify-between"><dt>Taxable value</dt><dd>{n2(subtotal)}</dd></div>
-            {discount > 0 && <div className="flex justify-between"><dt>Less discount</dt><dd>-{n2(discount)}</dd></div>}
-            {Number(invoice.igst) > 0
-              ? <div className="flex justify-between"><dt>Add IGST {gstPct}%</dt><dd>{n2(invoice.igst)}</dd></div>
-              : <>
-                  <div className="flex justify-between"><dt>Add CGST {gstPct / 2}%</dt><dd>{n2(invoice.cgst ?? gst / 2)}</dd></div>
-                  <div className="flex justify-between"><dt>Add SGST {gstPct / 2}%</dt><dd>{n2(invoice.sgst ?? gst - gst / 2)}</dd></div>
-                </>}
-            {roundOff !== 0 && <div className="flex justify-between"><dt>Round off</dt><dd>{roundOff > 0 ? '+' : '-'}{n2(Math.abs(roundOff))}</dd></div>}
-          </dl>
-          <div className="mt-1 flex justify-between rounded px-1.5 py-1 text-sm font-extrabold text-white" style={{ background: MAROON }}>
-            <span>Net Payable</span><span>₹ {n2(invoice.grandTotal)}</span>
+
+        {/* Footer: balance and signatures */}
+        <div className="px-2 pb-1.5 pt-1" style={{ borderTop: B }}>
+          <div className="text-center">Balance Amt{balance > 0 ? ` : ${n2(balance)}` : ''}</div>
+          <div className="mt-6 flex items-end justify-between px-10">
+            <span>Customer Signature</span>
+            <span className="font-semibold">For M/S {name}</span>
           </div>
         </div>
-      </div>
-
-      {/* Signatures */}
-      <div className="grid grid-cols-2 px-3 pb-2 pt-10">
-        <div className="self-end font-semibold">Customer Signature</div>
-        <div className="text-right">
-          <div className="font-bold" style={{ color: MAROON }}>For {(shop.name || 'Avira Jewellers').toUpperCase()}</div>
-          <div className="mt-6 text-slate-500">Authorised Signatory</div>
-        </div>
-      </div>
-      <div className="py-1 text-center text-[10px] font-semibold text-white" style={{ background: MAROON }}>
-        Thank you for shopping with us. Visit again!
       </div>
     </div>
   );
@@ -246,7 +307,7 @@ export default function InvoiceView({ invoice, format = 'a4', copy = false, deta
   const settings = auth?.settings || {};
   const tz = settings.timezone || 'Asia/Kolkata';
   const shop = invoice.shop?.name ? invoice.shop : { name: settings.shopName, address: settings.address, phone: settings.phone, gstin: settings.gstin, licenseNo: settings.licenseNo };
-  const logo = settings.logo || invoice.shop?.logo;
+  const logo = settings.logo || invoice.shopLogo; // shopLogo comes with the customer's bill link
   const thermal = format === 'thermal';
   const props = { invoice, shop, logo, tz, copy, detailed };
 
