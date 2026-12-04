@@ -66,6 +66,7 @@ function Tile({ label, value }) {
 export default function Billing() {
   const { can, user } = useAuth();
   const scanRef = useRef(null);
+  const wrapRef = useRef(null); // horizontal scroll wrapper of the items table
   const keyRef = useRef({ sig: '', key: '' }); // one key per distinct request, reused on retry
   const [codes, setCodes] = useState([]);
   const [code, setCode] = useState('');
@@ -120,6 +121,9 @@ export default function Billing() {
 
   useEffect(() => { if (quote && pays.length === 1) setPays([{ ...pays[0], amount: String(quote.grandTotal) }]); }, [quote?.grandTotal]); // eslint-disable-line
   useEffect(() => { setConfirming(false); }, [codes, discount, discMode, overrides, edits, huids, pays, customer]);
+
+  // When a line editor opens or closes, bring the table back to the left edge so the Item column is never cut off.
+  useEffect(() => { if (wrapRef.current) wrapRef.current.scrollLeft = 0; }, [editing]);
 
   useEffect(() => {
     if (!can('customers.read') || cq.trim().length < 2) { setFound([]); return; }
@@ -181,6 +185,7 @@ export default function Billing() {
     };
     setEd({ ...base, reason: '', base });
     setEditing(c);
+    if (wrapRef.current) wrapRef.current.scrollLeft = 0;
   };
   const applyEditor = (c) => {
     const { ch, priceChanged } = diffEd(ed);
@@ -266,7 +271,7 @@ export default function Billing() {
   return (
     <div className="grid gap-5 bg-[#fbf6ee] p-4 md:p-6 lg:grid-cols-[minmax(0,1fr)_23rem]">
       {/* ───────── Left column ───────── */}
-      <div className="space-y-4">
+      <div className="min-w-0 space-y-4">
         <div className={`${card} flex flex-wrap items-center justify-between gap-3 p-4`}>
           <div>
             <h1 className="text-xl font-extrabold" style={{ color: MAROON }}>Active Register{user?.name ? `: ${user.name}` : ''}</h1>
@@ -303,8 +308,8 @@ export default function Billing() {
           {!codes.length ? (
             <div className="p-8 text-center text-sm text-stone-500">No pieces yet. Scan the first tag to start the bill.</div>
           ) : (
-            <div className="overflow-x-auto">
-              <table className="w-full min-w-[900px] text-left text-sm">
+            <div ref={wrapRef} className="overflow-x-auto">
+              <table className="w-full min-w-[760px] text-left text-sm">
                 <thead><tr className="border-b border-[#ece2d0] text-[11px] text-stone-500">
                   {['Item', 'HUID', 'Stone / Enamel', 'Net wt (g)', 'Rate & making', 'Total taxable (₹)', 'Action'].map((h) => <th key={h} className="p-3 font-semibold">{h}</th>)}
                 </tr></thead>
@@ -337,24 +342,27 @@ export default function Billing() {
                           </div></td>
                         </tr>
                         {editing === c && ed && (
-                          <tr className="border-b border-[#f3ebdc] bg-[#fbf1d8]/60"><td colSpan={7} className="p-3">
-                            <div className="grid gap-3 md:grid-cols-4">
-                              <div className="md:col-span-2"><label className={lab} htmlFor="e-name">Item name</label><input id="e-name" className={input} value={ed.name} onChange={(e) => setEd({ ...ed, name: e.target.value })} /></div>
-                              <div><label className={lab} htmlFor="e-net">Net weight (g)</label><input id="e-net" className={input} inputMode="decimal" value={ed.netWeight} onChange={(e) => setEd({ ...ed, netWeight: e.target.value })} /></div>
-                              <div><label className={lab} htmlFor="e-sw">Stone weight (g)</label><input id="e-sw" className={input} inputMode="decimal" value={ed.stoneWeight} onChange={(e) => setEd({ ...ed, stoneWeight: e.target.value })} /></div>
-                              <div><label className={lab} htmlFor="e-sv">Stone value (₹)</label><input id="e-sv" className={input} inputMode="decimal" value={ed.stoneValue} onChange={(e) => setEd({ ...ed, stoneValue: e.target.value })} /></div>
-                              <div><label className={lab} htmlFor="e-mk">Making charge</label>
-                                <div className="flex gap-1">
-                                  <select aria-label="Making type" className={`${input} !w-28`} value={ed.makingType} onChange={(e) => setEd({ ...ed, makingType: e.target.value })}><option value="fixed">fixed ₹</option><option value="percent">percent</option><option value="per_gram">per gram</option></select>
-                                  <input id="e-mk" className={input} inputMode="decimal" value={ed.makingValue} onChange={(e) => setEd({ ...ed, makingValue: e.target.value })} />
-                                </div></div>
-                              <div><label className={lab} htmlFor="e-pr">Price before tax (₹)</label><input id="e-pr" className={input} inputMode="decimal" value={ed.price} onChange={(e) => setEd({ ...ed, price: e.target.value })} /></div>
-                              <div className="md:col-span-2"><label className={lab} htmlFor="e-rs">Reason (kept in the audit log)</label><input id="e-rs" className={input} value={ed.reason} onChange={(e) => setEd({ ...ed, reason: e.target.value })} /></div>
-                            </div>
-                            <p className="mt-2 text-[11px] text-stone-500">Only the values you change are applied. If you change the weight or making, the price is worked out again. A price typed in "Price before tax" replaces the worked-out price.</p>
-                            <div className="mt-3 flex gap-2">
-                              <button className={btnMain} style={{ background: MAROON }} disabled={!canApply} onClick={() => applyEditor(c)}>Apply</button>
-                              <button className={btnGhost} onClick={() => setEditing(null)}>Cancel</button>
+                          <tr className="border-b border-[#f3ebdc] bg-[#fbf1d8]/60"><td colSpan={7} className="p-0">
+                            {/* Sticky wrapper: the editor stays inside the visible width even if the table is wider than its container. */}
+                            <div className="sticky left-0 p-3" style={{ width: wrapRef.current?.clientWidth || undefined }}>
+                              <div className="grid gap-3 md:grid-cols-4">
+                                <div className="md:col-span-2"><label className={lab} htmlFor="e-name">Item name</label><input id="e-name" className={input} value={ed.name} onChange={(e) => setEd({ ...ed, name: e.target.value })} /></div>
+                                <div><label className={lab} htmlFor="e-net">Net weight (g)</label><input id="e-net" className={input} inputMode="decimal" value={ed.netWeight} onChange={(e) => setEd({ ...ed, netWeight: e.target.value })} /></div>
+                                <div><label className={lab} htmlFor="e-sw">Stone weight (g)</label><input id="e-sw" className={input} inputMode="decimal" value={ed.stoneWeight} onChange={(e) => setEd({ ...ed, stoneWeight: e.target.value })} /></div>
+                                <div><label className={lab} htmlFor="e-sv">Stone value (₹)</label><input id="e-sv" className={input} inputMode="decimal" value={ed.stoneValue} onChange={(e) => setEd({ ...ed, stoneValue: e.target.value })} /></div>
+                                <div><label className={lab} htmlFor="e-mk">Making charge</label>
+                                  <div className="flex gap-1">
+                                    <select aria-label="Making type" className={`${input} !w-28`} value={ed.makingType} onChange={(e) => setEd({ ...ed, makingType: e.target.value })}><option value="fixed">fixed ₹</option><option value="percent">percent</option><option value="per_gram">per gram</option></select>
+                                    <input id="e-mk" className={input} inputMode="decimal" value={ed.makingValue} onChange={(e) => setEd({ ...ed, makingValue: e.target.value })} />
+                                  </div></div>
+                                <div><label className={lab} htmlFor="e-pr">Price before tax (₹)</label><input id="e-pr" className={input} inputMode="decimal" value={ed.price} onChange={(e) => setEd({ ...ed, price: e.target.value })} /></div>
+                                <div className="md:col-span-2"><label className={lab} htmlFor="e-rs">Reason (kept in the audit log)</label><input id="e-rs" className={input} value={ed.reason} onChange={(e) => setEd({ ...ed, reason: e.target.value })} /></div>
+                              </div>
+                              <p className="mt-2 text-[11px] text-stone-500">Only the values you change are applied. If you change the weight or making, the price is worked out again. A price typed in "Price before tax" replaces the worked-out price.</p>
+                              <div className="mt-3 flex gap-2">
+                                <button className={btnMain} style={{ background: MAROON }} disabled={!canApply} onClick={() => applyEditor(c)}>Apply</button>
+                                <button className={btnGhost} onClick={() => setEditing(null)}>Cancel</button>
+                              </div>
                             </div>
                           </td></tr>
                         )}
@@ -369,7 +377,7 @@ export default function Billing() {
       </div>
 
       {/* ───────── Right column ───────── */}
-      <aside className="space-y-4">
+      <aside className="min-w-0 space-y-4">
         {can('customers.read') && (
           <div className={`${card} space-y-3 p-4`}>
             <h2 className="font-extrabold" style={{ color: MAROON }}>Customer Details</h2>
