@@ -15,7 +15,7 @@ const PURCHASE_TYPES = [['fresh', 'Fresh stock'], ['old_gold', 'Old gold / excha
 const MAX_QTY = 500;
 
 const blankLine = () => ({ metal: 'gold', name: '', purity: DEFAULT_PURITY.gold, grossWeight: '', netWeight: '', costPrice: '', quantity: '1' });
-const blankSup = { name: '', phone: '' };
+const blankSup = { name: '', phone: '', address: '' };
 // Local date (not UTC), so the date is right in India before 5:30 am too.
 const today = () => { const d = new Date(); return new Date(d.getTime() - d.getTimezoneOffset() * 60000).toISOString().slice(0, 10); };
 const typeLabel = (k) => (PURCHASE_TYPES.find(([v]) => v === k) || [k, k || ''])[1];
@@ -60,7 +60,7 @@ export default function Purchases() {
   const shown = useMemo(() => {
     const q = supQ.trim().toLowerCase();
     if (!q) return suppliers;
-    return suppliers.filter((s) => `${s.name || ''} ${supPhone(s)}`.toLowerCase().includes(q));
+    return suppliers.filter((s) => `${s.name || ''} ${supPhone(s)} ${s.address || ''}`.toLowerCase().includes(q));
   }, [suppliers, supQ]);
 
   const draftTotal = lines.reduce((t, l) => t + (Number(l.costPrice) || 0) * (parseInt(l.quantity, 10) || 0), 0);
@@ -71,9 +71,11 @@ export default function Purchases() {
     const name = newSup.name.trim();
     const phone = newSup.phone.replace(/\D/g, '');
     if (!name) return setMsg({ type: 'err', text: 'Enter the supplier name.' });
+    const address = newSup.address.trim();
     if (phone.length !== 10) return setMsg({ type: 'err', text: 'Contact number must be 10 digits.' });
+    if (!address) return setMsg({ type: 'err', text: 'Enter the supplier address.' });
     try {
-      const r = await api.post('/suppliers', { name, phone });
+      const r = await api.post('/suppliers', { name, phone, address });
       setSuppliers([...suppliers, r.data].sort((a, b) => a.name.localeCompare(b.name)));
       setSupplierId(r.data._id); setNewSup(null); setSupQ('');
       setMsg({ type: 'ok', text: `Supplier ${r.data.name} added and selected.` });
@@ -238,6 +240,8 @@ export default function Purchases() {
                     <input id="sn" required className="input" value={newSup.name} onChange={(e) => setNewSup({ ...newSup, name: e.target.value })} /></div>
                   <div><label className="label" htmlFor="sc">Contact number</label>
                     <input id="sc" required className="input" inputMode="tel" maxLength={10} placeholder="10-digit mobile number" value={newSup.phone} onChange={(e) => setNewSup({ ...newSup, phone: e.target.value.replace(/\D/g, '') })} /></div>
+                  <div className="md:col-span-2"><label className="label" htmlFor="sa">Address</label>
+                    <textarea id="sa" required rows={2} className="input" placeholder="Shop / building, street, city, PIN code" value={newSup.address} onChange={(e) => setNewSup({ ...newSup, address: e.target.value })} /></div>
                 </div>
                 <div className="flex gap-2"><button className="btn-primary">Save supplier</button><button type="button" className="btn-ghost" onClick={() => setNewSup(null)}>Cancel</button></div>
               </form>
@@ -245,7 +249,8 @@ export default function Purchases() {
               <>
                 {chosen && (
                   <div className="flex items-center justify-between rounded-lg bg-paper-line/40 p-3 text-sm">
-                    <div><span className="font-bold">{chosen.name}</span>{supPhone(chosen) && <span className="ml-2 text-slate-600">{supPhone(chosen)}</span>}</div>
+                    <div><span className="font-bold">{chosen.name}</span>{supPhone(chosen) && <span className="ml-2 text-slate-600">{supPhone(chosen)}</span>}
+                      {chosen.address && <div className="text-xs text-slate-500">{chosen.address}</div>}</div>
                     <button type="button" className="text-xs font-semibold underline" onClick={() => setSupplierId('')}>Change</button>
                   </div>
                 )}
@@ -255,7 +260,7 @@ export default function Purchases() {
                     <div className="max-h-56 overflow-y-auto rounded-lg border border-paper-line">
                       {shown.map((s) => (
                         <button key={s._id} type="button" className="flex w-full items-center justify-between border-b border-paper-line p-3 text-left text-sm last:border-b-0 hover:bg-paper-line/40" onClick={() => setSupplierId(s._id)}>
-                          <span className="font-semibold">{s.name}</span><span className="text-slate-600">{supPhone(s)}</span>
+                          <span><span className="font-semibold">{s.name}</span>{s.address && <span className="block text-xs text-slate-500">{s.address}</span>}</span><span className="shrink-0 text-slate-600">{supPhone(s)}</span>
                         </button>
                       ))}
                       {!shown.length && <div className="p-3 text-sm text-slate-500">{suppliers.length ? 'No supplier matches. Use "+ New supplier".' : 'No suppliers yet. Use "+ New supplier".'}</div>}
