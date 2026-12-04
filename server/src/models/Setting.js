@@ -10,6 +10,7 @@ export default mongoose.model(
       gstin: String,
       stateCode: String, // first 2 digits of the GSTIN; decides CGST+SGST (same state) vs IGST
       address: String,
+      licenseNo: { type: String, trim: true, default: '' },
       phone: String,
       logo: String, // small image as a data URL
       timezone: { type: String, default: 'Asia/Kolkata' },
