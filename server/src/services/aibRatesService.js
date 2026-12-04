@@ -3,7 +3,8 @@
 //   Gold Products   -> RETAIL 995 / RTGS 995 / 995 WITH GST / RETAIL 999 / RTGS 999 / 999 WITH GST  (per 10 g)
 //   Silver Products -> RETAIL 999 / RTGS 999 / 999 WITH GST                                         (per kg)
 //   Gold Price In Karat -> 24K, 23K, 22K, 20K, 18K, 14K  "per 10g"
-// We read the page text line by line, so small design changes on their side do not break it.
+// Each live number on their page carries a data-aib-live tag, which we read first. If those tags are missing,
+// we fall back to reading the page text line by line.
 // These are reference market prices only. They never change the shop's own billing rates.
 
 const URL = 'https://allindiabullion.com/';
@@ -32,7 +33,50 @@ const toNum = (s) => {
 const isPrice = (s) => /^₹?\s?[\d,]+(\.\d+)?$/.test(s);
 const PRODUCT = /^(RETAIL|RTGS)\s+(995|999)$|^(995|999)\s+WITH\s+GST$/i;
 
+// Their page marks each live number with an attribute, e.g.
+//   <span data-aib-live="gold.22k.g1">₹11,812</span> per gram
+// key = metal . purity . unit   (g1 = per gram, g10 = per 10 g, kg1 = per kg)
+const UNIT = { g1: '/g', g10: '/10g', g100: '/100g', kg1: '/kg', kg: '/kg' };
+function fromLiveTags(html) {
+  const found = new Map();
+  const re = /data-aib-live\s*=\s*["']([^"']+)["'][^>]*>([^<]*)</gi;
+  let m;
+  while ((m = re.exec(html))) {
+    const key = m[1].trim().toLowerCase();
+    const price = toNum(m[2].replace(/&[#a-zA-Z0-9]+;/g, ''));
+    if (price && !found.has(key)) found.set(key, price);
+  }
+  if (!found.size) return null;
+
+  const entries = [...found.entries()].map(([key, price]) => {
+    const [metal = '', purity = '', unit = ''] = key.split('.');
+    return { key, metal, purity: purity.toUpperCase(), unit, price };
+  });
+  // For each metal + purity keep one figure, preferring per gram (same unit as the shop's own rates).
+  const pref = ['g1', 'g10', 'kg1', 'kg', 'g100'];
+  const best = new Map();
+  for (const e of entries) {
+    const id = `${e.metal}|${e.purity}`;
+    const cur = best.get(id);
+    if (!cur || pref.indexOf(e.unit) !== -1 && (pref.indexOf(cur.unit) === -1 || pref.indexOf(e.unit) < pref.indexOf(cur.unit))) best.set(id, e);
+  }
+  const order = (e) => (e.metal === 'gold' ? 0 : e.metal === 'silver' ? 1 : 2);
+  const karat = (p) => Number(String(p).replace(/\D/g, '')) || 0;
+  const list = [...best.values()].sort((a, b) => order(a) - order(b) || karat(b.purity) - karat(a.purity));
+  const rates = list.map((e) => ({
+    name: `${e.metal.charAt(0).toUpperCase()}${e.metal.slice(1)} ${e.purity}`,
+    price: e.price, unit: UNIT[e.unit] || '',
+  }));
+  const perGram = Object.fromEntries(list.filter((e) => e.metal === 'gold').map((e) => [e.purity, e.unit === 'g10' ? Math.round(e.price / 10) : e.price]));
+  return { rates, perGram, raw: Object.fromEntries(found), source: 'All India Bullion', fetchedAt: new Date().toISOString() };
+}
+
 export function parse(html) {
+  // 1. Numbers the page itself marks as live (these come with the page, no browser needed).
+  const tagged = fromLiveTags(html);
+  if (tagged?.rates.length) return tagged;
+
+  // 2. Otherwise read the visible text.
   const lines = toLines(html);
   const gold = [];
   const silver = [];
