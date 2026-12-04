@@ -1,4 +1,4 @@
-\import { useState } from 'react';
+import { useState } from 'react';
 import { money } from '../status';
 import { fmtDateTime } from '../format';
 import { useAuth } from '../context/AuthContext';
@@ -137,7 +137,7 @@ function A4Invoice({ invoice, shop, logo, tz, copy, detailed }) {
           <div className="flex w-40 shrink-0 justify-start">
             <OptionalImg src="/bill-left.png" className="h-20 w-36 object-contain" fallback={<NecklaceArt className="h-20 w-32 drop-shadow-[0_2px_3px_rgba(0,0,0,.6)]" />} />
           </div>
-          <div className="text-center text-[40px] font-black leading-none tracking-wide"
+          <div className="mt-1 min-w-0 flex-1 whitespace-nowrap text-center text-[36px] font-black leading-tight tracking-wide"
             style={{ color: GOLD_TEXT, textShadow: '0 2px 0 #7a4a12, 0 3px 6px rgba(0,0,0,.6)', fontFamily: '"Noto Serif Devanagari", Georgia, serif' }}>
             {name}
           </div>
@@ -149,7 +149,7 @@ function A4Invoice({ invoice, shop, logo, tz, copy, detailed }) {
         <div className="mt-1 flex items-end justify-between gap-3 text-[11px]">
           <div className="w-44 font-bold">{shop.phone && <>☎ {shop.phone}</>}</div>
           <div className="flex-1 text-center font-semibold">{shop.address}</div>
-          <div className="w-44 text-right text-[9px] leading-tight">
+          <div className="w-44 break-all text-right text-[9px] leading-tight">
             {shop.licenseNo && <div>Lic No : {shop.licenseNo}</div>}
             {shop.gstin && <div>GSTIN No : {shop.gstin}</div>}
           </div>
