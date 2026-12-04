@@ -26,7 +26,7 @@ export default function Returns() {
   const [no, setNo] = useState('');
   const [inv, setInv] = useState(null);
   const [taken, setTaken] = useState(new Set()); // pieces of this bill already returned or waiting
-  const [pick, setPick] = useState({}); // barcode -> refund value string (present = selected)
+  const [pick, setPick] = useState({}); // barcode -> bill value of the piece (present = selected); not editable
   const [reason, setReason] = useState('');
   const [settlement, setSettlement] = useState('refund'); // refund = Return, exchange = Exchange
   const [refundMode, setRefundMode] = useState('cash');
@@ -91,7 +91,7 @@ export default function Returns() {
         invoiceNo: inv.invoiceNo, reason, settlement,
         refundMode: settlement === 'refund' ? refundMode : undefined,
         exchange: settlement === 'exchange' ? { barcodes: newCodes, payMode, estimate: newTotal } : undefined,
-        items: Object.entries(pick).map(([barcode, v]) => ({ barcode, refundValue: Number(v) })),
+        items: Object.keys(pick).map((barcode) => ({ barcode })), // value = the piece's price on the bill (worked out by the server)
       });
       resetForm();
       setMsg({ type: 'ok', text: settlement === 'exchange'
@@ -142,9 +142,6 @@ export default function Returns() {
                         <input type="checkbox" disabled={done} checked={pick[l.barcode] !== undefined} onChange={() => toggle(l)} />
                         <span className="flex-1"><span className="font-semibold">{l.name}</span> <span className="text-slate-500">{l.barcode}</span>{done && <span className="ml-2 text-xs font-semibold text-ruby">already returned / waiting</span>}</span>
                         <span>{money(l.total)}</span>
-                        {pick[l.barcode] !== undefined && (
-                          <input aria-label={`Value for ${l.barcode}`} className="input !w-28" inputMode="decimal" value={pick[l.barcode]} onClick={(e) => e.preventDefault()} onChange={(e) => setPick({ ...pick, [l.barcode]: e.target.value })} />
-                        )}
                       </label>
                     );
                   })}
