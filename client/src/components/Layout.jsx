@@ -2,6 +2,7 @@ import { useEffect } from 'react';
 import { Outlet, useNavigate } from 'react-router-dom';
 import Sidebar from './Sidebar';
 import RateStrip from './RateStrip';
+import AibRateStrip from './AibRateStrip';
 
 export default function Layout() {
   const nav = useNavigate();
@@ -22,6 +23,7 @@ export default function Layout() {
       <div className="flex min-w-0 flex-1 flex-col">
         <header className="border-b border-[#efe6d6] bg-[#fdf9f1] px-6 py-3 print:hidden">
           <RateStrip />
+          <AibRateStrip />
         </header>
 
         <main className="flex-1 bg-[#faf5ec] p-4 md:p-6">
