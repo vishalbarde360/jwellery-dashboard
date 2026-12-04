@@ -130,8 +130,8 @@ function OptionalImg({ src, className, fallback = null, render, missing }) {
   if (!ok) return missing ?? null;
   // Fixed banner shape: a taller picture is trimmed top and bottom (kept centred), so the header never grows.
   return render(
-    <div className="w-full overflow-hidden" style={{ aspectRatio: '4.2 / 1' }}>
-      <img src={src} alt="" className="block h-full w-full object-cover object-center" onError={() => setOk(false)} />
+    <div className="w-full overflow-hidden" style={{ aspectRatio: '3.5 / 1' }}>
+      <img src={src} alt="" className="block h-full w-full object-cover" style={{ objectPosition: '50% 55%' }} onError={() => setOk(false)} />
     </div>
   );
 }
@@ -176,15 +176,17 @@ function A4Invoice({ invoice, shop, logo, tz, copy, detailed, returns }) {
         <div style={{ borderTop: `3px double ${GOLD_TEXT}`, borderBottom: `3px double ${GOLD_TEXT}`, background: '#5c0a12' }}>
           <div className="relative">
             {img}
-            {copy && <div className="absolute right-2 top-1.5 border border-dashed border-white bg-black/30 px-1.5 text-[9px] font-bold tracking-widest text-white">DUPLICATE</div>}
-          </div>
-          <div className="flex items-center justify-between gap-3 px-3 py-1 text-[11px]" style={{ background: 'linear-gradient(90deg, #4a070e, #7a1019, #4a070e)', color: '#fbe3a0' }}>
-            <div className="w-48 font-bold">{shop.phone && <span className="rounded-full px-2 py-0.5" style={{ border: `1px solid ${GOLD_TEXT}` }}>☎ {shop.phone}</span>}</div>
-            <div className="flex-1 text-center font-semibold">{shop.address}</div>
-            <div className="w-48 break-all text-right text-[9px] leading-tight">
-              {shop.licenseNo && <div>Lic No : {shop.licenseNo}</div>}
-              {shop.gstin && <div>GSTIN No : {shop.gstin}</div>}
+            {/* Phone, address, licence and GSTIN written on the banner itself, along its bottom edge */}
+            <div className="absolute inset-x-0 bottom-0 flex items-end justify-between gap-3 px-3 pb-1.5 pt-6 text-[11px]"
+              style={{ background: 'linear-gradient(180deg, transparent 0%, rgba(45,0,6,.55) 45%, rgba(45,0,6,.85) 100%)', color: '#fbe3a0', textShadow: '0 1px 2px rgba(0,0,0,.8)' }}>
+              <div className="w-48 font-bold">{shop.phone && <span className="rounded-full px-2 py-0.5" style={{ border: `1px solid ${GOLD_TEXT}`, background: 'rgba(0,0,0,.25)' }}>☎ {shop.phone}</span>}</div>
+              <div className="flex-1 text-center font-semibold">{shop.address}</div>
+              <div className="w-48 break-all text-right text-[9px] font-semibold leading-tight">
+                {shop.licenseNo && <div>Lic No : {shop.licenseNo}</div>}
+                {shop.gstin && <div>GSTIN No : {shop.gstin}</div>}
+              </div>
             </div>
+            {copy && <div className="absolute right-2 top-1.5 border border-dashed border-white bg-black/30 px-1.5 text-[9px] font-bold tracking-widest text-white">DUPLICATE</div>}
           </div>
         </div>
       )} missing={(
