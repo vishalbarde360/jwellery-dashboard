@@ -12,8 +12,9 @@ const s = new mongoose.Schema(
     sku: { type: String, trim: true, uppercase: true },
     category: String,
     attrs: { type: mongoose.Schema.Types.Mixed, default: {} }, // category-specific details: ring size, chain length, ...
-    metal: { type: String, enum: ['gold', 'silver', 'platinum', 'diamond', 'other'], required: true },
-    purity: { type: String, required: true },
+    metal: { type: String, enum: ['gold', 'silver', 'platinum', 'diamond', 'other', 'artificial'], required: true },
+    // Artificial jewellery has no purity, so it may be empty only for that metal.
+    purity: { type: String, required: function purityNeeded() { return this.metal !== 'artificial'; }, default: '' },
     grossWeight: { type: Number, required: true, min: 0 }, // total weight (g)
     stoneWeight: { type: Number, default: 0, min: 0 },
     netWeight: { type: Number, required: true, min: 0 }, // metal only = gross - stones
