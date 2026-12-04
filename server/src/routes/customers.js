@@ -38,6 +38,7 @@ const optional = (field, value) => {
 };
 
 const OPTIONAL = ['address', 'pan', 'gstin', 'dob', 'note'];
+const MASK_IN_AUDIT = ['pan', 'dob']; // sensitive: the audit log records that they changed, not their values
 
 router.get('/', need('customers.read'), async (req, res) => {
   const filter = {};
@@ -112,6 +113,7 @@ router.patch('/:id', need('customers.write'), async (req, res, next) => {
 
     const c = await Customer.findOneAndUpdate({ _id: req.params.id }, update, { new: true, runValidators: true }).lean();
     const changes = diff(before, patch, Object.keys(patch));
+    for (const k of MASK_IN_AUDIT) if (changes[k]) changes[k] = { changed: true }; // log that it changed, not the value
     if (Object.keys(changes).length) audit(req, 'customer.edit', 'Customer', String(c._id), { changes });
     res.json(c);
   } catch (e) {
