@@ -1,4 +1,4 @@
-import { useEffect, useState } from 'react';
+import { useEffect, useRef, useState } from 'react';
 import api, { errMsg } from '../api';
 import { useAuth } from '../context/AuthContext';
 import { money } from '../status';
@@ -33,6 +33,45 @@ const METALS = [
 
 const inr = (n) => `₹${Math.abs(n).toLocaleString('en-IN', { maximumFractionDigits: 2 })}`;
 const sameKey = (a, b) => a.metal === b.metal && a.purity === b.purity;
+
+// ---- One-click rates from All India Bullion ----
+// A bookmark that the owner clicks while allindiabullion.com is open. It copies the rates shown on that page
+// and opens /rates/import here, which saves them. Nothing is fetched by our server, so their site never blocks it.
+function bookmarkCode(appUrl) {
+  const js = `(()=>{if(!/allindiabullion\\.com$/i.test(location.hostname)){alert('Open allindiabullion.com first, then click Avira Rates.');return;}`
+    + `var t=[].slice.call(document.querySelectorAll('[data-aib-live]')).map(function(e){return[e.getAttribute('data-aib-live'),e.textContent.trim()]});`
+    + `var p={v:1,at:Date.now(),src:location.hostname,tags:t,text:t.length?'':document.body.innerText.slice(0,8000)};`
+    + `window.open('${appUrl}/rates/import#'+encodeURIComponent(JSON.stringify(p)),'_blank');})()`;
+  return `javascript:${js}`;
+}
+
+function AibBookmark() {
+  const ref = useRef(null);
+  const code = bookmarkCode(window.location.origin);
+  // React does not allow "javascript:" links in JSX, so the link is set directly on the element.
+  useEffect(() => { if (ref.current) ref.current.setAttribute('href', code); }, [code]);
+  const [copied, setCopied] = useState(false);
+  const copy = () => navigator.clipboard?.writeText(code).then(() => { setCopied(true); setTimeout(() => setCopied(false), 2000); });
+  return (
+    <section className="rounded-xl border border-[#ecd9a8] bg-white p-4 text-sm">
+      <div className="flex flex-wrap items-center justify-between gap-3">
+        <div>
+          <h2 className="font-extrabold" style={{ color: MAROON }}>One-click live rates from All India Bullion</h2>
+          <p className="text-xs text-stone-500">Open allindiabullion.com, click the "Avira Rates" bookmark, and today's rates are saved here.</p>
+        </div>
+        <div className="flex items-center gap-2">
+          <a ref={ref} onClick={(e) => e.preventDefault()} draggable className="cursor-grab rounded-lg px-4 py-2 font-bold text-white shadow" style={{ background: MAROON }} title="Drag me to the bookmarks bar">★ Avira Rates</a>
+          <button type="button" className="rounded-lg border border-[#e2d5bc] px-3 py-2 text-xs font-semibold" onClick={copy}>{copied ? 'Copied' : 'Copy code'}</button>
+        </div>
+      </div>
+      <ol className="mt-2 list-decimal space-y-0.5 pl-5 text-xs text-stone-600">
+        <li>Show the bookmarks bar in Chrome: press <b>Ctrl + Shift + B</b>.</li>
+        <li>Drag the <b>★ Avira Rates</b> button above onto the bookmarks bar. (Or: right-click the bar → Add page → Name "Avira Rates", URL = paste the copied code.)</li>
+        <li>Every day: open <b>allindiabullion.com</b>, wait for the rates to show, click <b>Avira Rates</b> in the bookmarks bar.</li>
+      </ol>
+    </section>
+  );
+}
 
 export default function Rates() {
   const { can, settings } = useAuth();
@@ -109,6 +148,8 @@ export default function Rates() {
       </div>
 
       <Notice msg={msg} />
+
+      {can('rates.write') && <AibBookmark />}
 
       {/* Formula banner */}
       <div className="flex flex-wrap items-center gap-x-4 gap-y-1 rounded-xl border border-[#ecd9a8] bg-[#fbf1d8] px-4 py-3 text-sm">
