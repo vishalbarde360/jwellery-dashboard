@@ -9,6 +9,11 @@ import { can } from '../config/permissions.js';
 import { nextNumber } from '../utils/counter.js';
 import { runInTransaction } from '../utils/tx.js';
 import { HttpError } from '../utils/errors.js';
+import { parseCodes } from '../utils/billing.js';
+import { createInvoiceTx } from './invoices.js';
+
+const MODES = ['cash', 'card', 'upi', 'bank'];
+const r2 = (n) => Math.round(Number(n) * 100) / 100;
 
 const router = Router();
 router.use(protect);
@@ -31,8 +36,25 @@ router.get('/', needAny('returns.create', 'returns.approve', 'sales.read'), asyn
 router.post('/', need('returns.create'), async (req, res) => {
   const { invoiceNo, items, reason, settlement = 'refund', refundMode } = req.body;
   if (!reason?.trim()) throw new HttpError(400, 'Give a reason for the return');
-  if (!['refund', 'credit_note'].includes(settlement)) throw new HttpError(400, 'Choose refund or credit note');
-  if (settlement === 'refund' && !['cash', 'card', 'upi', 'bank'].includes(refundMode)) throw new HttpError(400, 'Choose how the refund is paid');
+  if (!['refund', 'credit_note', 'exchange'].includes(settlement)) throw new HttpError(400, 'Choose return or exchange');
+  if (settlement === 'refund' && !MODES.includes(refundMode)) throw new HttpError(400, 'Choose how the refund is paid');
+
+  // Exchange: the new pieces must exist and be in stock now. Their final price is worked out when a manager approves.
+  let exchange;
+  if (settlement === 'exchange') {
+    const newCodes = parseCodes(req.body.exchange?.barcodes);
+    const payMode = req.body.exchange?.payMode || 'cash';
+    if (!MODES.includes(payMode)) throw new HttpError(400, 'Choose how the difference is paid');
+    const found = await Item.find({ barcode: { $in: newCodes } }).select('barcode status').lean();
+    for (const c of newCodes) {
+      const it = found.find((f) => f.barcode === c);
+      if (!it) throw new HttpError(400, `New piece ${c} was not found`);
+      if (it.status !== 'available') throw new HttpError(409, `New piece ${c} is not in stock`);
+    }
+    const busy = await Return.findOne({ status: 'pending', 'exchange.barcodes': { $in: newCodes } }).lean();
+    if (busy) throw new HttpError(409, `A new piece is already held for exchange ${busy.returnNo}`);
+    exchange = { barcodes: newCodes, payMode, estimate: Number(req.body.exchange?.estimate) || undefined };
+  }
 
   const inv = await Invoice.findOne({ invoiceNo: String(invoiceNo || '').toUpperCase() }).lean();
   if (!inv || inv.status !== 'paid') throw new HttpError(404, 'No paid bill with that number');
@@ -58,7 +80,7 @@ router.post('/', need('returns.create'), async (req, res) => {
   const returnNo = await nextNumber('return', 'RET');
   res.status(201).json(await Return.create({
     returnNo, invoice: inv._id, invoiceNo: inv.invoiceNo, lines, reason, settlement,
-    refundMode: settlement === 'refund' ? refundMode : undefined,
+    refundMode: settlement === 'refund' ? refundMode : undefined, exchange,
     total: lines.reduce((t, l) => t + l.refundValue, 0), createdBy: req.user._id,
   }));
 });
@@ -72,7 +94,9 @@ router.post('/:id/approve', need('returns.approve'), async (req, res) => {
 
     const settings = (await Setting.findOne().session(session).lean()) || {};
     const limit = settings.maxManagerRefund ?? 50000;
-    if (r.total > limit && !can(req.user.role, 'refund.large')) throw new HttpError(403, `Returns above ₹${limit} need the owner`);
+    const bigOk = can(req.user.role, 'refund.large');
+    // An exchange pays out money only when the new pieces cost less. That part is checked below.
+    if (r.settlement !== 'exchange' && r.total > limit && !bigOk) throw new HttpError(403, `Returns above ₹${limit} need the owner`);
 
     for (const l of r.lines) {
       if (!(await soldOnThisBill(l.item, r.invoiceNo, session))) throw new HttpError(409, `${l.barcode} has been sold again since this bill`);
@@ -81,6 +105,34 @@ router.post('/:id/approve', need('returns.approve'), async (req, res) => {
       await StockMovement.create([{ item: l.item, type: 'return', toStatus: 'returned_check', ref: r.returnNo, by: req.user._id, note: r.reason }], { session });
     }
     if (r.settlement === 'credit_note') r.creditNoteNo = await nextNumber('creditnote', 'CN', session);
+
+    // Exchange: make the new bill. The returned value is paid as "exchange"; the customer pays any extra,
+    // or the shop pays back what is left over.
+    if (r.settlement === 'exchange') {
+      const orig = await Invoice.findById(r.invoice).session(session).lean();
+      const credit = r2(r.total);
+      let used = 0;
+      const inv = await createInvoiceTx(session, {
+        req, codes: r.exchange.barcodes,
+        placeOfSupply: orig?.interState ? orig.placeOfSupply : undefined,
+        customerId: orig?.customerId, customer: orig?.customer,
+        exchangeOf: { invoiceNo: r.invoiceNo, returnNo: r.returnNo },
+        payments: (calc) => {
+          used = r2(Math.min(credit, calc.grandTotal));
+          const pays = [{ mode: 'exchange', amount: used, ref: r.returnNo }];
+          const extra = r2(calc.grandTotal - used);
+          if (extra > 0) pays.push({ mode: r.exchange.payMode, amount: extra });
+          return pays.filter((p) => p.amount > 0);
+        },
+      });
+      const refundBack = r2(credit - used);
+      if (refundBack > limit && !bigOk) throw new HttpError(403, `Paying back more than ₹${limit} needs the owner`);
+      r.exchange.invoice = inv._id;
+      r.exchange.invoiceNo = inv.invoiceNo;
+      r.exchange.newTotal = inv.grandTotal;
+      r.exchange.extraPaid = r2(inv.grandTotal - used);
+      r.exchange.refundBack = refundBack;
+    }
     r.status = 'completed';
     r.decidedBy = req.user._id;
     r.decidedAt = new Date();
