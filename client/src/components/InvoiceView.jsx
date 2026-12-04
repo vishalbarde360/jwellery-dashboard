@@ -128,7 +128,12 @@ function OptionalImg({ src, className, fallback = null, render, missing }) {
   }
   // render mode: wrap the image in a layout; show `missing` instead when the file is not there
   if (!ok) return missing ?? null;
-  return render(<img src={src} alt="" className="block w-full" onError={() => setOk(false)} />);
+  // Fixed banner shape: a taller picture is trimmed top and bottom (kept centred), so the header never grows.
+  return render(
+    <div className="w-full overflow-hidden" style={{ aspectRatio: '4.2 / 1' }}>
+      <img src={src} alt="" className="block h-full w-full object-cover object-center" onError={() => setOk(false)} />
+    </div>
+  );
 }
 
 function A4Invoice({ invoice, shop, logo, tz, copy, detailed, returns }) {
