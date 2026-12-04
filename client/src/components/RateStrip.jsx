@@ -13,12 +13,12 @@ const karatOf = (purity) => {
 
 function Item({ label, value, est }) {
   return (
-    <li className="flex shrink-0 items-baseline gap-2">
-      <span className="text-sm font-semibold capitalize text-slate-600">{label}</span>
-      <span className={`text-base font-extrabold ${est ? 'text-gold-deep/70' : 'text-gold-deep'}`}>
+    <li className="flex shrink-0 items-baseline gap-1" title={est ? 'Estimated from the saved rate' : undefined}>
+      <span className="text-[11px] font-semibold capitalize text-slate-600">{label}</span>
+      <span className={`text-[13px] font-extrabold ${est ? 'text-gold-deep/70' : 'text-gold-deep'}`}>
         {value ? `${est ? '~' : ''}₹${value.toLocaleString('en-IN')}` : 'Not set'}
       </span>
-      <span className="text-xs text-slate-500">per g{est ? ' (est.)' : ''}</span>
+      <span className="text-[10px] text-slate-500">/g</span>
     </li>
   );
 }
@@ -61,9 +61,9 @@ export default function RateStrip() {
     ...others.map((r) => ({ key: `${r._id.metal}-${r._id.purity}`, label: `${r._id.metal} ${r._id.purity}`, value: r.perGram, est: false })),
     ...gold.map((g) => ({ key: `gold-${g.k}`, label: `Gold ${g.k}K`, value: g.value, est: g.est })),
   ];
-  // Fixed strip: no movement and no scroll bar. Rates wrap onto a second line on narrow screens.
+  // Fixed strip on one line: no movement and no scroll bar. "~" marks a rate estimated from the saved one.
   return (
-    <ul className="flex flex-wrap items-center gap-x-6 gap-y-1">
+    <ul className="flex flex-nowrap items-center gap-x-4 overflow-hidden whitespace-nowrap">
       {items.map((it) => <Item key={it.key} label={it.label} value={it.value} est={it.est} />)}
     </ul>
   );
