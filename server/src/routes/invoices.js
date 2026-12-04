@@ -21,6 +21,8 @@ import { escapeRegex } from '../utils/text.js';
 const router = Router();
 router.use(protect);
 const MODES = ['cash', 'card', 'upi', 'bank'];
+const MAKING_TYPES = ['percent', 'per_gram', 'fixed'];
+const HUID_RE = /^[A-Z0-9]{6}$/;
 
 // A bill with cash above this amount needs the customer's PAN. Confirm the exact limit with your CA.
 const CASH_PAN_LIMIT = 200000;
@@ -41,19 +43,75 @@ function parsePayments(payments) {
   return pays;
 }
 
+// Hallmark HUIDs typed at billing: [{ barcode, huid }] -> { barcode: 'AB12CD' }. Optional; empty ones are skipped.
+function parseHuids(raw, codes) {
+  const map = {};
+  if (raw === undefined || raw === null) return map;
+  if (!Array.isArray(raw)) throw new HttpError(400, 'huids must be a list');
+  const used = new Set();
+  for (const h of raw) {
+    const barcode = String(h?.barcode || '').trim();
+    const huid = String(h?.huid || '').trim().toUpperCase();
+    if (!huid) continue;
+    if (!codes.includes(barcode)) throw new HttpError(400, `HUID given for ${barcode}, which is not on this bill`);
+    if (!HUID_RE.test(huid)) throw new HttpError(400, `HUID for ${barcode} must be 6 letters or digits`);
+    if (used.has(huid)) throw new HttpError(400, `HUID ${huid} is used for two pieces on this bill`);
+    used.add(huid);
+    map[barcode] = huid;
+  }
+  return map;
+}
+
+// Changes a manager makes to one bill line (name, weights, stone, making). Every change needs a reason.
+function parseLineEdits(raw, codes, role) {
+  if (raw === undefined || raw === null) return [];
+  if (!Array.isArray(raw)) throw new HttpError(400, 'lineEdits must be a list');
+  if (!raw.length) return [];
+  if (!can(role, 'price.override')) throw new HttpError(403, 'You are not allowed to change a bill line');
+  const seen = new Set();
+  return raw.map((e) => {
+    const barcode = String(e?.barcode || '').trim();
+    if (!codes.includes(barcode)) throw new HttpError(400, `Edit given for ${barcode}, which is not on this bill`);
+    if (seen.has(barcode)) throw new HttpError(400, `${barcode} has two edits`);
+    seen.add(barcode);
+    const out = { barcode, reason: String(e.reason || '').trim() };
+    if (!out.reason) throw new HttpError(400, `Give a reason for changing ${barcode}`);
+    for (const k of ['netWeight', 'stoneWeight', 'stoneValue', 'makingValue']) {
+      if (e[k] === undefined || e[k] === null || e[k] === '') continue;
+      const n = Number(e[k]);
+      if (!Number.isFinite(n) || n < 0) throw new HttpError(400, `${k} for ${barcode} must be a number, 0 or more`);
+      out[k] = n;
+    }
+    if (out.netWeight !== undefined && !(out.netWeight > 0)) throw new HttpError(400, `Net weight for ${barcode} must be more than 0`);
+    if (e.name !== undefined && e.name !== null) {
+      const name = String(e.name).trim();
+      if (!name) throw new HttpError(400, `Name for ${barcode} cannot be empty`);
+      if (name.length > 120) throw new HttpError(400, `Name for ${barcode} is too long`);
+      out.name = name;
+    }
+    if (e.makingType !== undefined && e.makingType !== null && e.makingType !== '') {
+      if (!MAKING_TYPES.includes(e.makingType)) throw new HttpError(400, `Unknown making type for ${barcode}`);
+      out.makingType = e.makingType;
+    }
+    return out;
+  });
+}
+
 // Show the price before anything is saved. Writes nothing.
 router.post('/preview', need('billing.create'), async (req, res) => {
   const codes = parseCodes(req.body.barcodes);
   const discount = parseDiscount(req.body.discount);
   const overrides = parseOverrides(req.body.overrides, codes);
+  const lineEdits = parseLineEdits(req.body.lineEdits, codes, req.user.role);
   const placeOfSupply = parsePlaceOfSupply(req.body.placeOfSupply);
-  const { calc, settings, interState } = await quote({ codes, discount, overrides, role: req.user.role, placeOfSupply });
+  const { calc, settings, interState } = await quote({ codes, discount, overrides, lineEdits, role: req.user.role, placeOfSupply });
   res.json({
     subtotal: calc.subtotal, discount, gstPercent: settings.gstPercent ?? 3, taxable: calc.taxable, gst: calc.gst,
     cgst: calc.cgst, sgst: calc.sgst, igst: calc.igst, interState, grandTotal: calc.grandTotal,
     lines: calc.lines.map((l) => ({
       barcode: l.item.barcode, name: l.item.name, metal: l.item.metal, purity: l.item.purity,
       grossWeight: l.item.grossWeight, netWeight: l.item.netWeight, ratePerGram: l.rate, price: l.price,
+      edited: !!l.edits,
     })),
   });
 });
@@ -64,11 +122,13 @@ router.post('/', need('billing.create'), idempotent, async (req, res, next) => {
     const codes = parseCodes(req.body.barcodes);
     const discount = parseDiscount(req.body.discount);
     const overrides = parseOverrides(req.body.overrides, codes);
+    const lineEdits = parseLineEdits(req.body.lineEdits, codes, req.user.role);
+    const huids = parseHuids(req.body.huids, codes);
     const pays = parsePayments(req.body.payments);
     const placeOfSupply = parsePlaceOfSupply(req.body.placeOfSupply);
 
     const invoice = await runInTransaction(async (session) => {
-      const { ordered, calc, settings, interState, shopState } = await quote({ codes, discount, overrides, role: req.user.role, session, placeOfSupply });
+      const { ordered, calc, settings, interState, shopState } = await quote({ codes, discount, overrides, lineEdits, role: req.user.role, session, placeOfSupply });
 
       const paid = pays.reduce((t, p) => t + p.amount, 0);
       if (Math.abs(paid - calc.grandTotal) > 0.005) {
@@ -101,12 +161,14 @@ router.post('/', need('billing.create'), idempotent, async (req, res, next) => {
       const [inv] = await Invoice.create(
         [{
           invoiceNo, idempotencyKey: req.idempotencyKey, branch: req.user.branch, customerId, customer,
-          shop: { name: settings.shopName, gstin: settings.gstin, address: settings.address, phone: settings.phone, stateCode: shopState },
+          shop: { name: settings.shopName, gstin: settings.gstin, licenseNo: settings.licenseNo, address: settings.address, phone: settings.phone, stateCode: shopState },
           placeOfSupply: placeOfSupply || shopState, interState,
-          lines: calc.lines.map(({ item, rate, price }) => ({
+          lines: calc.lines.map(({ item, rate, price, edits }) => ({
             item: item._id, barcode: item.barcode, name: item.name, metal: item.metal, purity: item.purity,
+            huid: huids[item.barcode] || undefined,
             grossWeight: item.grossWeight, netWeight: item.netWeight, ratePerGram: rate, breakup: price, total: price.total,
             charges: { priceMethod: item.priceMethod || 'weight', wastagePercent: item.wastagePercent, makingType: item.makingType, makingValue: item.makingValue, stoneValue: item.stoneValue, fixedPrice: item.fixedPrice, gstPercent: settings.gstPercent ?? 3, roundTo: settings.roundTo ?? 1 },
+            edits: edits || undefined, // what a manager changed on this line, with the reason (set by the pricing step)
           })),
           subtotal: calc.subtotal, discount, gstPercent: settings.gstPercent ?? 3, taxable: calc.taxable, gst: calc.gst, cgst: calc.cgst, sgst: calc.sgst, igst: calc.igst, grandTotal: calc.grandTotal,
           amountPaid: paid, payments: pays, status: 'paid', createdBy: req.user._id,
@@ -120,10 +182,13 @@ router.post('/', need('billing.create'), idempotent, async (req, res, next) => {
       return inv;
     });
 
-    // Every price change is logged with the original price and the reason.
+    // Every price change and every line edit is logged with the original value and the reason.
     for (const l of invoice.lines) {
       if (l.breakup?.overridden) {
         audit(req, 'price.override', 'Invoice', invoice.invoiceNo, { barcode: l.barcode, from: l.breakup.originalSubtotal, to: l.breakup.subtotal, reason: l.breakup.overrideReason });
+      }
+      if (l.edits) {
+        audit(req, 'line.edit', 'Invoice', invoice.invoiceNo, { barcode: l.barcode, edits: l.edits });
       }
     }
     res.status(201).json(withPublicUrl(invoice));
@@ -173,7 +238,7 @@ router.get('/:id/detail', needAny('billing.create', 'sales.read'), async (req, r
   const [returns, createdBy, overrides, movements] = await Promise.all([
     Return.find({ invoiceNo: inv.invoiceNo }).sort({ createdAt: 1 }).lean(),
     User.findById(inv.createdBy).select('name role').lean(),
-    wide ? AuditLog.find({ action: 'price.override', entityId: inv.invoiceNo }).populate('user', 'name').lean() : [],
+    wide ? AuditLog.find({ action: { $in: ['price.override', 'line.edit'] }, entityId: inv.invoiceNo }).populate('user', 'name').lean() : [],
     wide ? StockMovement.find({ ref: inv.invoiceNo }).populate('item', 'barcode name').lean() : [],
   ]);
   res.json({ invoice: inv, returns, createdBy, overrides, movements });
