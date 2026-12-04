@@ -1,5 +1,7 @@
 import express from 'express';
 import Invoice from '../models/Invoice.js';
+import Setting from '../models/Setting.js';
+import { tenantStore } from '../config/tenantContext.js';
 
 const router = express.Router();
 
@@ -14,6 +16,11 @@ router.get('/public/invoice/:token', async (req, res) => {
     const { pan, ...customer } = safe.customer;
     safe.customer = customer;
   }
+  // Shop logo for the bill header. Read inside this invoice's own tenant, so no other shop's data can be reached.
+  try {
+    const st = await tenantStore.run({ tenantId: inv.tenant }, () => Setting.findOne().select('logo').lean());
+    if (st?.logo) safe.shopLogo = st.logo;
+  } catch { /* the bill still opens without a logo */ }
   res.json(safe);
 });
 
