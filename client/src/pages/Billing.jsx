@@ -32,7 +32,6 @@ const HUID_RE = /^[A-Z0-9]{6}$/;
 const WA_TAB = 'wa_tab';
 const closeIfBlank = (w) => { try { if (w && w.location.href === 'about:blank') w.close(); } catch { /* existing WhatsApp tab: leave it open */ } };
 
-const Pencil = () => <svg width="15" height="15" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2" strokeLinecap="round" strokeLinejoin="round" aria-hidden><path d="M12 20h9" /><path d="M16.5 3.5a2.1 2.1 0 013 3L7 19l-4 1 1-4z" /></svg>;
 const Trash = () => <svg width="15" height="15" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2" strokeLinecap="round" strokeLinejoin="round" aria-hidden><path d="M3 6h18" /><path d="M8 6V4h8v2" /><path d="M19 6l-1 14H6L5 6" /></svg>;
 
 // Builds the WhatsApp link for a saved invoice and a customer.
@@ -78,6 +77,7 @@ export default function Billing() {
   const [huids, setHuids] = useState({});         // barcode -> HUID typed by hand
   const [editing, setEditing] = useState(null);   // barcode whose line is being edited
   const [ed, setEd] = useState(null);             // editor form values + base (values when the editor was opened)
+  const [autoOpen, setAutoOpen] = useState(null); // barcode just scanned: open its details editor as soon as the price arrives
   const [customer, setCustomer] = useState(null); // { _id, name, phone, address, pan, gstin, dob }
   const [cq, setCq] = useState('');
   const [found, setFound] = useState([]);
@@ -137,7 +137,7 @@ export default function Billing() {
     if (!c) return;
     setCode('');
     if (codes.includes(c)) return setMsg({ type: 'err', text: `${c} is already on this bill` });
-    try { await api.get(`/items/scan/${encodeURIComponent(c)}`); setCodes([...codes, c]); setMsg(null); }
+    try { await api.get(`/items/scan/${encodeURIComponent(c)}`); setCodes([...codes, c]); setMsg(null); if (can('price.override')) setAutoOpen(c); }
     catch (x) { setMsg({ type: 'err', text: errMsg(x) }); }
     scanRef.current?.focus();
   };
@@ -202,7 +202,15 @@ export default function Billing() {
     undoLine(c);
     const h = { ...huids }; delete h[c]; setHuids(h);
     if (editing === c) setEditing(null);
+    if (autoOpen === c) setAutoOpen(null);
   };
+
+  // Scan -> details editor opens by itself as soon as the server's price for that piece is ready.
+  useEffect(() => {
+    if (!autoOpen) return;
+    const l = lines.find((x) => x.barcode === autoOpen);
+    if (l) { openEditor(autoOpen, l); setAutoOpen(null); }
+  }, [autoOpen, quote]); // eslint-disable-line
 
   const save = async () => {
     const body = {
@@ -239,7 +247,7 @@ export default function Billing() {
     w?.focus();
   };
 
-  const reset = () => { setCodes([]); setDiscount(''); setDiscMode('inr'); setPos(''); setOverrides({}); setEdits({}); setHuids({}); setEditing(null); setCustomer(null); setPays([{ mode: 'cash', amount: '' }]); setDone(null); setMsg(null); setConfirming(false); keyRef.current = { sig: '', key: '' }; };
+  const reset = () => { setCodes([]); setDiscount(''); setDiscMode('inr'); setPos(''); setOverrides({}); setEdits({}); setHuids({}); setEditing(null); setAutoOpen(null); setCustomer(null); setPays([{ mode: 'cash', amount: '' }]); setDone(null); setMsg(null); setConfirming(false); keyRef.current = { sig: '', key: '' }; };
   const setPay = (i, patch) => setPays(pays.map((x, j) => (j === i ? { ...x, ...patch } : x)));
 
   // Keyboard friendly: F2 = scan field, F9 = review and save, Esc = back out of the confirmation.
@@ -336,7 +344,6 @@ export default function Billing() {
                           <td className="p-3">{l ? <><div className="font-bold">{money(Number(l.price.making || 0) + Number(l.price.wastage || 0))}</div><div className="text-xs text-stone-500">{l.ratePerGram ? `@ ${money(l.ratePerGram)}/g` : 'Fixed price'}{l.price.fixedPrice > 0 && ` + fixed ${money(l.price.fixedPrice)}`}</div></> : '…'}</td>
                           <td className="p-3 text-base font-extrabold" style={{ color: MAROON }}>{l ? money(l.price.total) : '…'}</td>
                           <td className="p-3"><div className="flex items-center gap-3 text-stone-500">
-                            {can('price.override') && <button aria-label="Edit line" title="Edit this line" className="hover:text-[#4a1424]" onClick={() => openEditor(c, l)}><Pencil /></button>}
                             {can('price.override') && touched && <button className="text-xs font-semibold underline" onClick={() => undoLine(c)}>Undo edits</button>}
                             <button aria-label="Remove piece" title="Remove" className="hover:text-red-700" onClick={() => dropCode(c)}><Trash /></button>
                           </div></td>
