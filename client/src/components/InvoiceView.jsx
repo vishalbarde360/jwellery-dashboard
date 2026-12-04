@@ -28,6 +28,7 @@ function Breakup({ l }) {
 
 // Invoice and print. A4 or thermal (80 mm). Uses the shop details frozen on the bill, so old bills never change.
 // detailed = also show the price breakup under every piece and the round off (used on the customer's bill link).
+// On the detailed (public bill link) view the customer's PAN is never shown.
 export default function InvoiceView({ invoice, format = 'a4', copy = false, detailed = false }) {
   // The customer's bill link has no login, so settings can be empty there. Fall back safely.
   const auth = useAuth();
@@ -37,6 +38,10 @@ export default function InvoiceView({ invoice, format = 'a4', copy = false, deta
   const thermal = format === 'thermal';
   const lines = invoice.lines || [];
   const pay = (invoice.payments || []).map((p) => `${p.mode === 'bank' ? 'BANK' : p.mode.toUpperCase()} ${money(p.amount)}`).join(', ');
+
+  const cust = invoice.customer || {};
+  const showPan = !detailed;
+  const hasCustomer = cust.name || cust.phone || cust.address || cust.gstin || (showPan && cust.pan);
 
   const taxable = Number(invoice.subtotal || 0) - Number(invoice.discount || 0);
   const roundOff = Math.round((Number(invoice.grandTotal || 0) - (taxable + Number(invoice.gst || 0))) * 100) / 100;
@@ -62,7 +67,14 @@ export default function InvoiceView({ invoice, format = 'a4', copy = false, deta
         </div>
       </div>
 
-      {(invoice.customer?.name || invoice.customer?.phone) && <div className="py-2 text-slate-600">Customer: {invoice.customer.name} {invoice.customer.phone}</div>}
+      {hasCustomer && (
+        <div className="py-2 text-slate-600">
+          {(cust.name || cust.phone) && <div>Customer: {cust.name} {cust.phone}</div>}
+          {cust.address && <div>{cust.address}</div>}
+          {cust.gstin && <div>GSTIN {cust.gstin}</div>}
+          {showPan && cust.pan && <div>PAN {cust.pan}</div>}
+        </div>
+      )}
 
       {thermal ? (
         <div className="divide-y divide-paper-line">
