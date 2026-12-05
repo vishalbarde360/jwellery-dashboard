@@ -4,6 +4,10 @@ import { BrowserRouter } from 'react-router-dom';
 import App from './App.jsx';
 import { AuthProvider } from './context/AuthContext.jsx';
 import './index.css';
+import { installKeyboardNav } from './keyboardNav.js';
+
+// Arrow keys + Enter move between form fields on every page (see keyboardNav.js).
+installKeyboardNav();
 
 ReactDOM.createRoot(document.getElementById('root')).render(
   <React.StrictMode>
