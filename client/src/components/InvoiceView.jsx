@@ -426,6 +426,11 @@ export default function InvoiceView({ invoice, format = 'a4', copy = false, deta
     <div id="invoice" className={`relative mx-auto bg-white ${thermal ? 'card max-w-[80mm] p-3 text-xs' : 'max-w-[210mm] p-3 shadow-sm print:p-0 print:shadow-none'}`}
       style={{ WebkitPrintColorAdjust: 'exact', printColorAdjust: 'exact' }}>
       <style>{`@media print { @page { size: ${thermal ? '80mm auto' : 'A4'}; margin: ${thermal ? '3mm' : '8mm'}; } #invoice, #invoice * { -webkit-print-color-adjust: exact; print-color-adjust: exact; } }`}</style>
+      {invoice.status === 'void' && (
+        <div className="pointer-events-none absolute inset-0 z-10 flex items-center justify-center" aria-hidden>
+          <div className="-rotate-12 rounded-lg border-[6px] border-red-600/70 px-6 py-2 text-5xl font-black tracking-widest text-red-600/70">CANCELLED</div>
+        </div>
+      )}
       {thermal ? <ThermalInvoice {...props} /> : <A4Invoice {...props} />}
     </div>
   );
