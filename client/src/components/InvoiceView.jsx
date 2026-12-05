@@ -6,7 +6,7 @@ import { useAuth } from '../context/AuthContext';
 
 const n2 = (v) => Number(v || 0).toLocaleString('en-IN', { minimumFractionDigits: 2, maximumFractionDigits: 2 });
 const w3 = (v) => (v === undefined || v === null || v === '' ? '' : Number(v).toFixed(3));
-const hsnOf = (l) => l.hsn || (l.metal === 'artificial' ? '7117' : '7113');
+const hsnOf = (l) => l.hsn || (l.artificial || l.metal === 'artificial' ? '7117' : '7113');
 const taxableOf = (l) => Number(l.breakup?.subtotal ?? l.total ?? 0);
 // Making + wastage charged on the piece (rupees), and how it was set ("16%", "₹500/g", "Fixed")
 const makingOf = (l) => Number(l.breakup?.making || 0) + Number(l.breakup?.wastage || 0);
@@ -163,7 +163,7 @@ function A4Invoice({ invoice, shop, logo, tz, copy, detailed, returns }) {
   const totMaking = lines.reduce((t, l) => t + makingOf(l), 0);
   // Table columns. A bill with only artificial jewellery gets its own short table:
   // Particulars, HUID, Pcs, Net Wt, Taxable Amt. Gold / silver bills get the full jewellery table.
-  const artificialOnly = lines.length > 0 && lines.every((l) => l.metal === 'artificial');
+  const artificialOnly = lines.length > 0 && lines.every((l) => l.artificial || l.metal === 'artificial');
   const particulars = (l) => (
     <>
       {l.name}
