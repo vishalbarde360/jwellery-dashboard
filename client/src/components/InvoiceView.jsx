@@ -224,7 +224,7 @@ function A4Invoice({ invoice, shop, logo, tz, copy, detailed, returns }) {
               <div className="w-48 font-bold">{shop.phone && <span className="rounded-full px-2 py-0.5" style={{ border: `1px solid ${GOLD_TEXT}`, background: 'rgba(0,0,0,.25)' }}>☎ {shop.phone}</span>}</div>
               <div className="flex-1 text-center font-semibold">{shop.address}</div>
               <div className="w-48 break-all text-right text-[9px] font-semibold leading-tight">
-                {shop.licenseNo && !artificialOnly && <div>Lic No : {shop.licenseNo}</div>}
+                {shop.licenseNo && <div>Lic No : {shop.licenseNo}</div>}
                 {shop.gstin && <div>GSTIN No : {shop.gstin}</div>}
               </div>
             </div>
@@ -270,7 +270,7 @@ function A4Invoice({ invoice, shop, logo, tz, copy, detailed, returns }) {
             <div className="w-44 font-bold">{shop.phone && <span className="rounded-full px-2 py-0.5" style={{ border: `1px solid ${GOLD_TEXT}` }}>☎ {shop.phone}</span>}</div>
             <div className="flex-1 text-center font-semibold">{shop.address}</div>
             <div className="w-44 break-all text-right text-[9px] leading-tight">
-              {shop.licenseNo && !artificialOnly && <div>Lic No : {shop.licenseNo}</div>}
+              {shop.licenseNo && <div>Lic No : {shop.licenseNo}</div>}
               {shop.gstin && <div>GSTIN No : {shop.gstin}</div>}
             </div>
           </div>
@@ -294,7 +294,7 @@ function A4Invoice({ invoice, shop, logo, tz, copy, detailed, returns }) {
           <div className="w-[270px] space-y-px">
             <div className="mb-1 ml-12 inline-block rounded-full px-3 py-0.5 text-[11px] font-bold tracking-[0.15em]" style={{ background: BROWN, color: GOLD_TEXT }}>TAX INVOICE</div>
             {info('GSTN No.', <b>{shop.gstin}</b>, 'w-[80px]')}
-            {!artificialOnly && info('H.M.Lic. No', <b>{shop.licenseNo}</b>, 'w-[80px]')}
+            {info('H.M.Lic. No', <b>{shop.licenseNo}</b>, 'w-[80px]')}
             {info('Invoice No.', <b>{invoice.invoiceNo}</b>, 'w-[80px]')}
             {info('Date & Time', <b>{fmtDate(at, tz)}&nbsp;&nbsp;{fmtTime(at, tz)}</b>, 'w-[80px]')}
           </div>
