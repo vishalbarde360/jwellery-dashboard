@@ -81,6 +81,7 @@ export default function Billing() {
   const [code, setCode] = useState('');
   const [discount, setDiscount] = useState('');
   const [discMode, setDiscMode] = useState('inr'); // inr | pct
+  const [remark, setRemark] = useState(''); // free text printed on the bill (Narration)
   const [pos, setPos] = useState(''); // buyer's GST state code; empty = same state as the shop (CGST + SGST)
   const [overrides, setOverrides] = useState({}); // barcode -> { price, reason }
   const [edits, setEdits] = useState({});         // barcode -> { name, netWeight, stoneWeight, stoneValue, makingType, makingValue, reason }
@@ -228,7 +229,7 @@ export default function Billing() {
   const save = async () => {
     const body = {
       barcodes: codes, discount: effDiscount, overrides: overrideList, lineEdits: editList, huids: huidList,
-      placeOfSupply: pos || undefined, customerId: customer?._id,
+      placeOfSupply: pos || undefined, customerId: customer?._id, remark: remark.trim() || undefined,
       payments: pays.map((p) => ({ mode: p.mode, amount: Number(p.amount) })),
     };
     const sig = JSON.stringify(body);
@@ -260,7 +261,7 @@ export default function Billing() {
     w?.focus();
   };
 
-  const reset = () => { setCodes([]); setDiscount(''); setDiscMode('inr'); setPos(''); setOverrides({}); setEdits({}); setHuids({}); setEditing(null); setAutoOpen(null); setCustomer(null); setPays([{ mode: 'cash', amount: '' }]); setDone(null); setMsg(null); setConfirming(false); keyRef.current = { sig: '', key: '' }; };
+  const reset = () => { setRemark(''); setCodes([]); setDiscount(''); setDiscMode('inr'); setPos(''); setOverrides({}); setEdits({}); setHuids({}); setEditing(null); setAutoOpen(null); setCustomer(null); setPays([{ mode: 'cash', amount: '' }]); setDone(null); setMsg(null); setConfirming(false); keyRef.current = { sig: '', key: '' }; };
   const setPay = (i, patch) => setPays(pays.map((x, j) => (j === i ? { ...x, ...patch } : x)));
 
   // Keyboard friendly: F2 = scan field, F9 = review and save, Esc = back out of the confirmation.
@@ -489,6 +490,12 @@ export default function Billing() {
             <div className="text-[11px] font-semibold opacity-80">Total net payable</div>
             <div className="text-3xl font-extrabold">{money(total)}</div>
           </div>
+        </div>
+
+        <div className={`${card} space-y-2 p-4`}>
+          <label className="font-extrabold" style={{ color: MAROON }} htmlFor="remark">Remark <span className="text-xs font-normal text-stone-500">(optional, prints on the bill)</span></label>
+          <textarea id="remark" rows={2} maxLength={300} className={input} placeholder="e.g. Size to be adjusted, deliver on Monday" value={remark} onChange={(e) => setRemark(e.target.value)} />
+          <div className="text-right text-[10px] text-stone-400">{remark.length}/300</div>
         </div>
 
         <div className={`${card} space-y-3 p-4`}>
