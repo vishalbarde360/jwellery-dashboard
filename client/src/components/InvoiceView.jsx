@@ -340,8 +340,7 @@ function A4Invoice({ invoice, shop, logo, tz, copy, detailed, returns }) {
                 ? paid.map(([m, v]) => <div key={m} className="text-center leading-tight"><div>{MODE[m]}</div><div>{n2(v)}</div></div>)
                 : <div className="text-center leading-tight"><div>By Cash</div><div>{n2(0)}</div></div>}
             </div>
-            <div className="px-2 pt-2">Dt: {fmtShortDate(at, tz)} [On -] Description : {(cust.name || '').toUpperCase()}</div>
-            <div className="px-2 pb-1">IRN No :</div>
+            <div className="px-2 pb-1.5 pt-2">Dt: {fmtShortDate(at, tz)} [On -] Description : {(cust.name || '').toUpperCase()}</div>
           </div>
           <div className="w-[210px]" style={{ borderLeft: B }}>
             <div className="px-1.5 py-0.5 leading-tight">
