@@ -161,6 +161,38 @@ function A4Invoice({ invoice, shop, logo, tz, copy, detailed, returns }) {
   const totNet = lines.reduce((t, l) => t + Number(l.netWeight || 0), 0);
   const totGross = lines.reduce((t, l) => t + Number(l.grossWeight || 0), 0);
   const totMaking = lines.reduce((t, l) => t + makingOf(l), 0);
+  // Table columns. A bill with only artificial jewellery gets its own short table:
+  // Particulars, HUID, Pcs, Net Wt, Taxable Amt. Gold / silver bills get the full jewellery table.
+  const artificialOnly = lines.length > 0 && lines.every((l) => l.metal === 'artificial');
+  const particulars = (l) => (
+    <>
+      {l.name}
+      {backOf[l.barcode] && <div className="mt-0.5 block w-fit rounded px-1 text-[9px] font-bold normal-case text-white" style={{ background: '#a3262f' }}>{backOf[l.barcode]}</div>}
+    </>
+  );
+  const COL = {
+    hsn: { key: 'hsn', head: <>HSN<br />Code</>, left: true, cell: hsnOf },
+    name: { key: 'name', head: 'Particulars', left: true, cls: 'uppercase', cell: particulars },
+    huid: { key: 'huid', head: 'HUID', cls: 'text-center', cell: (l) => l.huid || '' },
+    purity: { key: 'purity', head: 'Purity', cls: 'text-center', cell: (l) => l.purity },
+    pcs: { key: 'pcs', head: 'Pcs', cls: 'text-center', cell: () => 1, total: () => lines.length },
+    gross: { key: 'gross', head: <>Gross<br />Wt.</>, cls: 'text-right', cell: (l) => w3(l.grossWeight), total: () => w3(totGross) },
+    net: { key: 'net', head: <>Net<br />Wt.</>, cls: 'text-right', cell: (l) => w3(l.netWeight), total: () => w3(totNet) },
+    rate: { key: 'rate', head: <>Rate<br />Per Gm</>, cls: 'text-right', cell: (l) => (l.ratePerGram ? n2(l.ratePerGram) : 'Fixed') },
+    making: {
+      key: 'making', head: <>Making<br />Charges</>, cls: 'text-right',
+      cell: (l) => <>{makingOf(l) ? n2(makingOf(l)) : ''}{makingHow(l) && makingOf(l) > 0 && <div className="text-[9px] text-slate-500">{makingHow(l)}</div>}</>,
+      total: () => (totMaking ? n2(totMaking) : ''),
+    },
+    taxable: { key: 'taxable', head: <>Taxable<br />Amt</>, cls: 'text-right', cell: (l) => n2(taxableOf(l)), total: () => n2(subtotal) },
+  };
+  const cols = artificialOnly
+    ? [{ ...COL.name, w: '46%' }, { ...COL.huid, w: '16%' }, { ...COL.pcs, w: '8%' }, { ...COL.net, w: '12%' }, { ...COL.taxable, w: '18%' }]
+    : [
+        { ...COL.hsn, w: '7%' }, { ...COL.name, w: '21%' }, { ...COL.huid, w: '10%' }, { ...COL.purity, total: undefined, w: '6%' },
+        { ...COL.pcs, total: undefined, w: '4%' }, { ...COL.gross, w: '8%' }, { ...COL.net, w: '8%' }, { ...COL.rate, w: '9%' },
+        { ...COL.making, w: '12%' }, { ...COL.taxable, w: '15%' },
+      ];
   const balance = Math.max(Math.round((Number(invoice.grandTotal || 0) - Number(invoice.amountPaid ?? invoice.grandTotal ?? 0)) * 100) / 100, 0);
   const at = invoice.createdAt || new Date();
   const name = (shop.name || 'Avira Jewellers').toUpperCase();
@@ -192,7 +224,7 @@ function A4Invoice({ invoice, shop, logo, tz, copy, detailed, returns }) {
               <div className="w-48 font-bold">{shop.phone && <span className="rounded-full px-2 py-0.5" style={{ border: `1px solid ${GOLD_TEXT}`, background: 'rgba(0,0,0,.25)' }}>☎ {shop.phone}</span>}</div>
               <div className="flex-1 text-center font-semibold">{shop.address}</div>
               <div className="w-48 break-all text-right text-[9px] font-semibold leading-tight">
-                {shop.licenseNo && <div>Lic No : {shop.licenseNo}</div>}
+                {shop.licenseNo && !artificialOnly && <div>Lic No : {shop.licenseNo}</div>}
                 {shop.gstin && <div>GSTIN No : {shop.gstin}</div>}
               </div>
             </div>
@@ -238,7 +270,7 @@ function A4Invoice({ invoice, shop, logo, tz, copy, detailed, returns }) {
             <div className="w-44 font-bold">{shop.phone && <span className="rounded-full px-2 py-0.5" style={{ border: `1px solid ${GOLD_TEXT}` }}>☎ {shop.phone}</span>}</div>
             <div className="flex-1 text-center font-semibold">{shop.address}</div>
             <div className="w-44 break-all text-right text-[9px] leading-tight">
-              {shop.licenseNo && <div>Lic No : {shop.licenseNo}</div>}
+              {shop.licenseNo && !artificialOnly && <div>Lic No : {shop.licenseNo}</div>}
               {shop.gstin && <div>GSTIN No : {shop.gstin}</div>}
             </div>
           </div>
@@ -262,7 +294,7 @@ function A4Invoice({ invoice, shop, logo, tz, copy, detailed, returns }) {
           <div className="w-[270px] space-y-px">
             <div className="mb-1 ml-12 inline-block rounded-full px-3 py-0.5 text-[11px] font-bold tracking-[0.15em]" style={{ background: BROWN, color: GOLD_TEXT }}>TAX INVOICE</div>
             {info('GSTN No.', <b>{shop.gstin}</b>, 'w-[80px]')}
-            {info('H.M.Lic. No', <b>{shop.licenseNo}</b>, 'w-[80px]')}
+            {!artificialOnly && info('H.M.Lic. No', <b>{shop.licenseNo}</b>, 'w-[80px]')}
             {info('Invoice No.', <b>{invoice.invoiceNo}</b>, 'w-[80px]')}
             {info('Date & Time', <b>{fmtDate(at, tz)}&nbsp;&nbsp;{fmtTime(at, tz)}</b>, 'w-[80px]')}
           </div>
@@ -272,58 +304,24 @@ function A4Invoice({ invoice, shop, logo, tz, copy, detailed, returns }) {
         <div className="relative">
           {logo && <img src={logo} alt="" aria-hidden className="pointer-events-none absolute left-1/2 top-1/2 h-20 w-20 -translate-x-1/2 -translate-y-1/2 object-contain opacity-[0.07]" />}
           <table className="relative w-full border-collapse">
-            <colgroup>
-              <col style={{ width: '7%' }} /><col style={{ width: '21%' }} /><col style={{ width: '10%' }} /><col style={{ width: '6%' }} />
-              <col style={{ width: '4%' }} /><col style={{ width: '8%' }} /><col style={{ width: '8%' }} /><col style={{ width: '9%' }} />
-              <col style={{ width: '12%' }} /><col style={{ width: '15%' }} />
-            </colgroup>
+            <colgroup>{cols.map((c) => <col key={c.key} style={{ width: c.w }} />)}</colgroup>
             <thead>
               <tr style={{ borderBottom: B, background: 'linear-gradient(180deg, #fbefcf, #f1dca5)', color: '#4a2c12' }}>
-                <th className={`${th} text-left`}>HSN<br />Code</th>
-                <th className={`${th} text-left`} style={vline}>Particulars</th>
-                <th className={th} style={vline}>HUID</th>
-                <th className={th} style={vline}>Purity</th>
-                <th className={th} style={vline}>Pcs</th>
-                <th className={th} style={vline}>Gross<br />Wt.</th>
-                <th className={th} style={vline}>Net<br />Wt.</th>
-                <th className={th} style={vline}>Rate<br />Per Gm</th>
-                <th className={th} style={vline}>Making<br />Charges</th>
-                <th className={th} style={vline}>Taxable<br />Amt</th>
+                {cols.map((c, k) => <th key={c.key} className={`${th} ${c.left ? 'text-left' : ''}`} style={k ? vline : undefined}>{c.head}</th>)}
               </tr>
             </thead>
             <tbody>
               {lines.map((l, i) => (
                 <tr key={l.barcode} className={i === 0 ? '[&>td]:pt-1.5' : ''}>
-                  <td className={td}>{hsnOf(l)}</td>
-                  <td className={`${td} uppercase`} style={vline}>
-                    {l.name}
-                    {backOf[l.barcode] && <div className="mt-0.5 block w-fit rounded px-1 text-[9px] font-bold normal-case text-white" style={{ background: '#a3262f' }}>{backOf[l.barcode]}</div>}
-                  </td>
-                  <td className={`${td} text-center`} style={vline}>{l.huid || ''}</td>
-                  <td className={`${td} text-center`} style={vline}>{l.purity}</td>
-                  <td className={`${td} text-center`} style={vline}>1</td>
-                  <td className={`${td} text-right`} style={vline}>{w3(l.grossWeight)}</td>
-                  <td className={`${td} text-right`} style={vline}>{w3(l.netWeight)}</td>
-                  <td className={`${td} text-right`} style={vline}>{l.ratePerGram ? n2(l.ratePerGram) : 'Fixed'}</td>
-                  <td className={`${td} text-right`} style={vline}>
-                    {makingOf(l) ? n2(makingOf(l)) : ''}
-                    {makingHow(l) && makingOf(l) > 0 && <div className="text-[9px] text-slate-500">{makingHow(l)}</div>}
-                  </td>
-                  <td className={`${td} text-right`} style={vline}>{n2(taxableOf(l))}</td>
+                  {cols.map((c, k) => <td key={c.key} className={`${td} ${c.cls || ''}`} style={k ? vline : undefined}>{c.cell(l)}</td>)}
                 </tr>
               ))}
               {/* Small gap under the pieces. It shrinks as pieces are added, so the bill only grows as much as needed. */}
               <tr style={{ height: `${Math.max(14, 60 - lines.length * 20)}px` }}>
-                <td />{Array.from({ length: 9 }).map((_, k) => <td key={k} style={vline} />)}
+                {cols.map((c, k) => <td key={c.key} style={k ? vline : undefined} />)}
               </tr>
               <tr className="font-bold" style={{ borderTop: B, borderBottom: B, background: '#fbf3df' }}>
-                <td className={td} /><td className={td} style={vline} /><td className={td} style={vline} /><td className={td} style={vline} />
-                <td className={td} style={vline} />
-                <td className={`${td} text-right`} style={vline}>{w3(totGross)}</td>
-                <td className={`${td} text-right`} style={vline}>{w3(totNet)}</td>
-                <td className={td} style={vline} />
-                <td className={`${td} text-right`} style={vline}>{totMaking ? n2(totMaking) : ''}</td>
-                <td className={`${td} text-right`} style={vline}>{n2(subtotal)}</td>
+                {cols.map((c, k) => <td key={c.key} className={`${td} text-right`} style={k ? vline : undefined}>{c.total ? c.total() : ''}</td>)}
               </tr>
             </tbody>
           </table>
