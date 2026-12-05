@@ -5,7 +5,6 @@ import { HttpError } from '../utils/errors.js';
 export const CATEGORIES = {
   ring: { label: 'Ring', fields: [
     { key: 'size', short: 'Size', label: 'Ring size', type: 'number', min: 1, max: 40, required: true },
-    { key: 'gender', short: 'For', label: 'For', type: 'select', options: ['Women', 'Men', 'Kids', 'Unisex'] },
     { key: 'mainStone', short: 'Stone', label: 'Main stone', type: 'text' },
   ] },
   chain: { label: 'Chain', fields: [
