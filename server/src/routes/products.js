@@ -1,3 +1,4 @@
+
 import { Router } from 'express';
 import Product from '../models/Product.js';
 import { protect, need } from '../middleware/auth.js';
@@ -104,15 +105,17 @@ router.post('/register', need('products.write'), async (req, res, next) => {
         product = created.toObject();
       }
 
+      const artificial = product.metal === 'artificial' || /^ART-/i.test(String(product.sku || ''));
       let made = [];
       if (list.length) {
         const barcodes = list.map((x) => String(x.barcode || '').trim());
         if (barcodes.some((b) => !b)) throw new HttpError(400, 'Give every piece a barcode');
         if (new Set(barcodes).size !== barcodes.length) throw new HttpError(400, 'Two pieces have the same barcode. Every piece needs its own barcode');
         const docs = list.map((pc, idx) => {
-          const gross = Number(pc.grossWeight);
+          const gross = Number(pc.grossWeight) || 0;
           const stone = Number(pc.stoneWeight) || 0;
-          if (!(gross > 0)) throw new HttpError(400, 'Enter the gross weight');
+          // Artificial Design pieces are sold at a fixed price and have no weight, so 0 is fine for them.
+          if (!(gross > 0) && !(artificial && gross === 0)) throw new HttpError(400, 'Enter the gross weight');
           if (stone < 0 || stone > gross) throw new HttpError(400, 'Stone weight cannot be more than gross weight');
           const attrs = product.category && CATEGORIES[product.category] ? validateAttrs(product.category, pc.attrs) : {};
           return {
