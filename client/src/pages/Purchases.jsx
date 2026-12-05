@@ -13,7 +13,7 @@ const PURITY_OPTS = {
 const DEFAULT_PURITY = { gold: '22K', silver: '925', artificial: '' };
 const MAX_QTY = 500;
 
-const blankLine = () => ({ metal: 'gold', name: '', purity: DEFAULT_PURITY.gold, grossWeight: '', netWeight: '', costPrice: '', quantity: '1' });
+const blankLine = () => ({ metal: 'gold', name: '', purity: DEFAULT_PURITY.gold, grossWeight: '', stoneWeight: '', costPrice: '', quantity: '1' });
 const blankSup = { name: '', phone: '', address: '' };
 // Local date (not UTC), so the date is right in India before 5:30 am too.
 const today = () => { const d = new Date(); return new Date(d.getTime() - d.getTimezoneOffset() * 60000).toISOString().slice(0, 10); };
@@ -21,10 +21,12 @@ const supPhone = (s) => s?.phone || s?.contact || s?.mobile || '';
 const fmtDate = (d) => (d ? new Date(d).toLocaleDateString('en-IN', { day: '2-digit', month: 'short', year: 'numeric' }) : '');
 const qtyOf = (l) => Math.max(parseInt(l.quantity, 10) || 1, 1); // old drafts have no quantity: one piece
 const pieceCount = (p) => (p.lines || []).reduce((t, l) => t + qtyOf(l), 0);
-const stoneOf = (gross, net) => {
-  const g = Number(gross); const n = Number(net);
-  if (!(g > 0) || !(n > 0) || n > g) return '';
-  return (Math.round((g - n) * 1000) / 1000).toString();
+// Net weight = gross weight − stone weight (worked out automatically, never typed).
+// An empty stone weight counts as 0, so net = gross.
+const netOf = (gross, stone) => {
+  const g = Number(gross); const st = Number(stone) || 0;
+  if (!(g > 0) || st < 0 || st >= g) return '';
+  return (Math.round((g - st) * 1000) / 1000).toString();
 };
 
 export default function Purchases() {
@@ -91,12 +93,11 @@ export default function Purchases() {
   const checkLines = () => {
     for (const [i, l] of lines.entries()) {
       const at = `Piece ${i + 1}`;
-      const gross = Number(l.grossWeight); const net = Number(l.netWeight); const q = Number(l.quantity);
+      const gross = Number(l.grossWeight); const stone = Number(l.stoneWeight) || 0; const q = Number(l.quantity);
       if (!l.name.trim()) return `${at}: enter the product name.`;
       if (l.metal !== 'artificial' && !l.purity) return `${at}: choose the purity.`;
-      if (!(gross > 0)) return `${at}: enter the actual weight.`;
-      if (!(net > 0)) return `${at}: enter the net weight.`;
-      if (net > gross) return `${at}: net weight cannot be more than the actual weight.`;
+      if (!(gross > 0)) return `${at}: enter the gross weight.`;
+      if (stone < 0 || stone >= gross) return `${at}: stone weight must be less than the gross weight.`;
       if (!Number.isInteger(q) || q < 1 || q > MAX_QTY) return `${at}: quantity must be a whole number from 1 to ${MAX_QTY}.`;
       if (l.costPrice !== '' && !(Number(l.costPrice) >= 0)) return `${at}: enter a valid cost.`;
     }
@@ -116,8 +117,8 @@ export default function Purchases() {
         name: l.name.trim(),
         purity: l.metal === 'artificial' ? '' : l.purity,
         grossWeight: Number(l.grossWeight),
-        netWeight: Number(l.netWeight),
-        stoneWeight: Number(stoneOf(l.grossWeight, l.netWeight)) || 0,
+        stoneWeight: Number(l.stoneWeight) || 0,
+        netWeight: Number(netOf(l.grossWeight, l.stoneWeight)),
         costPrice: l.costPrice === '' ? 0 : Number(l.costPrice),
         quantity: Number(l.quantity),
       }));
@@ -139,11 +140,11 @@ export default function Purchases() {
     // A line with quantity 3 becomes 3 rows, each needing its own barcode.
     const rows = [];
     p.lines.forEach((l) => {
-      const net = l.netWeight ?? (Number(l.grossWeight) - (Number(l.stoneWeight) || 0));
+      const stone = l.stoneWeight ?? (l.netWeight != null ? Math.round((Number(l.grossWeight) - Number(l.netWeight)) * 1000) / 1000 : 0);
       for (let n = 0; n < qtyOf(l); n += 1) {
         rows.push({
           key: `${l._id}-${n}`, lineId: l._id, label: `${l.name || 'Piece'}${l.purity ? ` ${l.purity}` : ''}${qtyOf(l) > 1 ? ` (${n + 1}/${qtyOf(l)})` : ''}`,
-          barcode: '', grossWeight: String(l.grossWeight ?? ''), netWeight: String(net ?? ''), costPrice: String(l.costPrice ?? 0),
+          barcode: '', grossWeight: String(l.grossWeight ?? ''), stoneWeight: String(stone || 0), costPrice: String(l.costPrice ?? 0),
         });
       }
     });
@@ -166,8 +167,7 @@ export default function Purchases() {
     if (codes.some((c) => !c)) return setMsg({ type: 'err', text: 'Every piece needs a barcode. Use "Generate barcodes" or type them.' });
     if (new Set(codes).size !== codes.length) return setMsg({ type: 'err', text: 'Two pieces have the same barcode.' });
     for (const x of pieces) {
-      const g = Number(x.grossWeight); const n = Number(x.netWeight);
-      if (!(g > 0) || !(n > 0) || n > g) return setMsg({ type: 'err', text: `Check the weights for ${x.label}.` });
+      if (!netOf(x.grossWeight, x.stoneWeight)) return setMsg({ type: 'err', text: `Check the weights for ${x.label}: stone weight must be less than the gross weight.` });
     }
     setBusy(true);
     try {
@@ -176,8 +176,8 @@ export default function Purchases() {
           lineId: x.lineId,
           barcode: x.barcode.trim(),
           grossWeight: Number(x.grossWeight),
-          netWeight: Number(x.netWeight),
-          stoneWeight: Number(stoneOf(x.grossWeight, x.netWeight)) || 0,
+          stoneWeight: Number(x.stoneWeight) || 0,
+          netWeight: Number(netOf(x.grossWeight, x.stoneWeight)),
           costPrice: x.costPrice === '' ? 0 : Number(x.costPrice),
         })),
       });
@@ -196,19 +196,19 @@ export default function Purchases() {
         <section className="card space-y-3 p-4">
           <h2 className="font-extrabold text-ink">Check goods for {checking.purchaseNo}</h2>
           <p className="text-sm text-slate-600">
-            Weigh each piece, give it its own barcode, then confirm. All {pieces.length} piece(s) enter stock together. Stone weight = actual weight − net weight.
+            Weigh each piece, give it its own barcode, then confirm. All {pieces.length} piece(s) enter stock together. Net weight = gross weight − stone weight (worked out automatically).
           </p>
           {pieces.map((x, i) => (
             <div key={x.key} className="grid gap-2 border-b border-paper-line pb-3 md:grid-cols-6 md:items-end">
               <div className="font-semibold md:pb-2">{x.label}</div>
               <div><label className="label">Barcode</label>
                 <input className="input" value={x.barcode} onChange={(e) => setPiece(i, 'barcode', e.target.value)} /></div>
-              <div><label className="label">Actual (gross) g</label>
+              <div><label className="label">Gross weight g</label>
                 <input className="input" inputMode="decimal" value={x.grossWeight} onChange={(e) => setPiece(i, 'grossWeight', e.target.value)} /></div>
-              <div><label className="label">Net g</label>
-                <input className="input" inputMode="decimal" value={x.netWeight} onChange={(e) => setPiece(i, 'netWeight', e.target.value)} /></div>
-              <div><label className="label">Stone g</label>
-                <input className="input bg-paper-line/30" readOnly tabIndex={-1} value={stoneOf(x.grossWeight, x.netWeight)} /></div>
+              <div><label className="label">Stone weight g</label>
+                <input className="input" inputMode="decimal" placeholder="0" value={x.stoneWeight} onChange={(e) => setPiece(i, 'stoneWeight', e.target.value)} /></div>
+              <div><label className="label">Net weight g (auto)</label>
+                <input className="input bg-paper-line/30 font-semibold" readOnly tabIndex={-1} value={netOf(x.grossWeight, x.stoneWeight)} /></div>
               <div><label className="label">Cost ₹</label>
                 <input className="input" inputMode="decimal" value={x.costPrice} onChange={(e) => setPiece(i, 'costPrice', e.target.value)} /></div>
             </div>
@@ -304,12 +304,12 @@ export default function Purchases() {
                     </div>
                   </div>
                   <div className="grid gap-2 md:grid-cols-5">
-                    <div><label className="label">Net weight g</label>
+                    <div><label className="label">Gross weight g</label>
                       <input required className="input" inputMode="decimal" value={l.grossWeight} onChange={(e) => setLine(i, 'grossWeight', e.target.value)} /></div>
-                    <div><label className="label">Net weight g</label>
-                      <input required className="input" inputMode="decimal" value={l.netWeight} onChange={(e) => setLine(i, 'netWeight', e.target.value)} /></div>
-                    <div><label className="label">Stone g (auto)</label>
-                      <input className="input bg-paper-line/30" readOnly tabIndex={-1} value={stoneOf(l.grossWeight, l.netWeight)} /></div>
+                    <div><label className="label">Stone weight g</label>
+                      <input className="input" inputMode="decimal" placeholder="0" value={l.stoneWeight} onChange={(e) => setLine(i, 'stoneWeight', e.target.value)} /></div>
+                    <div><label className="label">Net weight g (auto)</label>
+                      <input className="input bg-paper-line/30 font-semibold" readOnly tabIndex={-1} value={netOf(l.grossWeight, l.stoneWeight)} /></div>
                     <div><label className="label">Purchase price ₹</label>
                       <input className="input" inputMode="decimal" value={l.costPrice} onChange={(e) => setLine(i, 'costPrice', e.target.value)} /></div>
                     <div><label className="label">Quantity</label>
