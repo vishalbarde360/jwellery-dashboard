@@ -53,6 +53,8 @@ const s = new mongoose.Schema(
     status: { type: String, enum: ['paid', 'void'], default: 'paid' },
     // Set when this bill was made by exchanging pieces from an older bill.
     exchangeOf: { invoiceNo: String, returnNo: String },
+    // Free text typed at billing; printed on the bill under "Narration".
+    remark: { type: String, trim: true, maxlength: 300 },
     // Cancelled bill: kept for GST records (its number is never reused), but it no longer counts as a sale.
     voidReason: String,
     voidedAt: Date,
