@@ -13,12 +13,36 @@ import PriceBreakup from '../components/PriceBreakup';
 export default function InvoiceDetail() {
   const { id } = useParams();
   const nav = useNavigate();
-  const { settings } = useAuth();
+  const { settings, can } = useAuth();
   const [d, setD] = useState(null);
   const [tab, setTab] = useState('details');
   const [format, setFormat] = useState('a4');
   const [msg, setMsg] = useState(null);
   useEffect(() => { api.get(`/invoices/${id}/detail`).then((r) => setD(r.data)).catch((e) => setMsg({ type: 'err', text: errMsg(e) })); }, [id]);
+
+  const voidBill = async () => {
+    const reason = window.prompt(`Cancel bill ${d.invoice.invoiceNo}?\n\nIts pieces go back into stock and it stops counting as a sale. The bill number stays in the records (GST).\n\nWhy is it being cancelled?`);
+    if (reason === null) return;
+    if (reason.trim().length < 3) return setMsg({ type: 'err', text: 'Write the reason for cancelling the bill.' });
+    try {
+      await api.post(`/invoices/${id}/void`, { reason: reason.trim() });
+      const r = await api.get(`/invoices/${id}/detail`);
+      setD(r.data);
+      setMsg({ type: 'ok', text: `Bill ${r.data.invoice.invoiceNo} cancelled. Its pieces are back in stock.` });
+    } catch (x) { setMsg({ type: 'err', text: errMsg(x) }); }
+  };
+
+  const deleteBill = async () => {
+    const no = d.invoice.invoiceNo;
+    const reason = window.prompt(`DELETE bill ${no} for good?\n\nIt will disappear from invoices, sales and reports, and its pieces go back into stock. This cannot be undone.\n\nWhy is it being deleted?`);
+    if (reason === null) return;
+    if (reason.trim().length < 3) return setMsg({ type: 'err', text: 'Write the reason for deleting the bill.' });
+    if (window.prompt(`Type the bill number ${no} to confirm the delete:`)?.trim().toUpperCase() !== no) return setMsg({ type: 'err', text: 'Bill number did not match. Nothing was deleted.' });
+    try {
+      await api.delete(`/invoices/${id}`, { data: { reason: reason.trim() } });
+      nav('/invoices', { replace: true, state: { deleted: no } });
+    } catch (x) { setMsg({ type: 'err', text: errMsg(x) }); }
+  };
 
   const reprint = async () => { try { await api.post(`/invoices/${id}/reprint`); window.print(); } catch (x) { setMsg({ type: 'err', text: errMsg(x) }); } };
   if (!d) return <div className="space-y-3"><button className="btn-ghost" onClick={() => nav(-1)}>Back</button><Notice msg={msg} /></div>;
@@ -31,12 +55,19 @@ export default function InvoiceDetail() {
       <div className="flex flex-wrap items-center gap-3 print:hidden">
         <button className="btn-ghost" onClick={() => nav(-1)}>Back</button>
         <h1 className="text-2xl font-extrabold text-ink">{inv.invoiceNo}</h1>
-        <span className={`rounded px-2 py-0.5 text-xs font-bold ${inv.status === 'paid' ? 'bg-leaf-soft text-leaf' : 'bg-ruby-soft text-ruby'}`}>{inv.status === 'paid' ? 'Paid' : 'Void'}</span>
+        <span className={`rounded px-2 py-0.5 text-xs font-bold ${inv.status === 'paid' ? 'bg-leaf-soft text-leaf' : 'bg-ruby-soft text-ruby'}`}>{inv.status === 'paid' ? 'Paid' : 'Cancelled'}</span>
+        {inv.status === 'paid' && can('invoices.void') && <button className="rounded-md border border-ruby px-3 py-1.5 text-sm font-semibold text-ruby hover:bg-ruby-soft" onClick={voidBill}>Cancel bill</button>}
+        {can('invoices.delete') && <button className="rounded-md bg-ruby px-3 py-1.5 text-sm font-semibold text-white hover:opacity-90" onClick={deleteBill}>Delete bill</button>}
         <div role="tablist" className="ml-auto flex gap-2">
           {[['details', 'Details'], ['print', 'Print copy']].map(([k, l]) => <button key={k} role="tab" aria-selected={tab === k} onClick={() => setTab(k)} className={`rounded-md px-3 py-1.5 text-sm font-semibold ${tab === k ? 'bg-ink text-white' : 'border border-paper-line bg-white'}`}>{l}</button>)}
         </div>
       </div>
       <Notice msg={msg} />
+      {inv.status === 'void' && (
+        <div className="rounded-md border border-ruby/30 bg-ruby-soft p-3 text-sm text-ruby print:hidden">
+          <b>This bill is cancelled.</b> {inv.voidReason ? `Reason: ${inv.voidReason}. ` : ''}{inv.voidedAt ? `Cancelled on ${fmtDateTime(inv.voidedAt, settings.timezone)}.` : ''} It does not count in sales or reports.
+        </div>
+      )}
 
       {tab === 'print' ? (
         <div className="space-y-4">
