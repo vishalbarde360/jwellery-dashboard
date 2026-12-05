@@ -8,6 +8,14 @@ const n2 = (v) => Number(v || 0).toLocaleString('en-IN', { minimumFractionDigits
 const w3 = (v) => (v === undefined || v === null || v === '' ? '' : Number(v).toFixed(3));
 const hsnOf = (l) => l.hsn || (l.metal === 'artificial' ? '7117' : '7113');
 const taxableOf = (l) => Number(l.breakup?.subtotal ?? l.total ?? 0);
+// Making + wastage charged on the piece (rupees), and how it was set ("16%", "₹500/g", "Fixed")
+const makingOf = (l) => Number(l.breakup?.making || 0) + Number(l.breakup?.wastage || 0);
+const makingHow = (l) => {
+  const c = l.charges || {};
+  if (c.makingType === 'percent') return `${c.makingValue}%`;
+  if (c.makingType === 'per_gram') return `₹${c.makingValue}/g`;
+  return '';
+};
 
 // Amount in words, Indian system (lakh, crore). 24500 -> "Twenty Four Thousand Five Hundred Rupees Only"
 const ONES = ['', 'One', 'Two', 'Three', 'Four', 'Five', 'Six', 'Seven', 'Eight', 'Nine', 'Ten', 'Eleven', 'Twelve', 'Thirteen', 'Fourteen', 'Fifteen', 'Sixteen', 'Seventeen', 'Eighteen', 'Nineteen'];
@@ -151,6 +159,8 @@ function A4Invoice({ invoice, shop, logo, tz, copy, detailed, returns }) {
   const sgst = igst > 0 ? 0 : Number(invoice.sgst ?? gst - gst / 2);
   const roundOff = Math.round((Number(invoice.grandTotal || 0) - (subtotal - discount + gst)) * 100) / 100;
   const totNet = lines.reduce((t, l) => t + Number(l.netWeight || 0), 0);
+  const totGross = lines.reduce((t, l) => t + Number(l.grossWeight || 0), 0);
+  const totMaking = lines.reduce((t, l) => t + makingOf(l), 0);
   const balance = Math.max(Math.round((Number(invoice.grandTotal || 0) - Number(invoice.amountPaid ?? invoice.grandTotal ?? 0)) * 100) / 100, 0);
   const at = invoice.createdAt || new Date();
   const name = (shop.name || 'Avira Jewellers').toUpperCase();
@@ -263,8 +273,9 @@ function A4Invoice({ invoice, shop, logo, tz, copy, detailed, returns }) {
           {logo && <img src={logo} alt="" aria-hidden className="pointer-events-none absolute left-1/2 top-1/2 h-20 w-20 -translate-x-1/2 -translate-y-1/2 object-contain opacity-[0.07]" />}
           <table className="relative w-full border-collapse">
             <colgroup>
-              <col style={{ width: '9%' }} /><col style={{ width: '33%' }} /><col style={{ width: '15%' }} />
-              <col style={{ width: '9%' }} /><col style={{ width: '6%' }} /><col style={{ width: '12%' }} /><col style={{ width: '16%' }} />
+              <col style={{ width: '7%' }} /><col style={{ width: '21%' }} /><col style={{ width: '10%' }} /><col style={{ width: '6%' }} />
+              <col style={{ width: '4%' }} /><col style={{ width: '8%' }} /><col style={{ width: '8%' }} /><col style={{ width: '9%' }} />
+              <col style={{ width: '12%' }} /><col style={{ width: '15%' }} />
             </colgroup>
             <thead>
               <tr style={{ borderBottom: B, background: 'linear-gradient(180deg, #fbefcf, #f1dca5)', color: '#4a2c12' }}>
@@ -273,7 +284,10 @@ function A4Invoice({ invoice, shop, logo, tz, copy, detailed, returns }) {
                 <th className={th} style={vline}>HUID</th>
                 <th className={th} style={vline}>Purity</th>
                 <th className={th} style={vline}>Pcs</th>
+                <th className={th} style={vline}>Gross<br />Wt.</th>
                 <th className={th} style={vline}>Net<br />Wt.</th>
+                <th className={th} style={vline}>Rate<br />Per Gm</th>
+                <th className={th} style={vline}>Making<br />Charges</th>
                 <th className={th} style={vline}>Taxable<br />Amt</th>
               </tr>
             </thead>
@@ -288,18 +302,27 @@ function A4Invoice({ invoice, shop, logo, tz, copy, detailed, returns }) {
                   <td className={`${td} text-center`} style={vline}>{l.huid || ''}</td>
                   <td className={`${td} text-center`} style={vline}>{l.purity}</td>
                   <td className={`${td} text-center`} style={vline}>1</td>
+                  <td className={`${td} text-right`} style={vline}>{w3(l.grossWeight)}</td>
                   <td className={`${td} text-right`} style={vline}>{w3(l.netWeight)}</td>
+                  <td className={`${td} text-right`} style={vline}>{l.ratePerGram ? n2(l.ratePerGram) : 'Fixed'}</td>
+                  <td className={`${td} text-right`} style={vline}>
+                    {makingOf(l) ? n2(makingOf(l)) : ''}
+                    {makingHow(l) && makingOf(l) > 0 && <div className="text-[9px] text-slate-500">{makingHow(l)}</div>}
+                  </td>
                   <td className={`${td} text-right`} style={vline}>{n2(taxableOf(l))}</td>
                 </tr>
               ))}
               {/* Small gap under the pieces. It shrinks as pieces are added, so the bill only grows as much as needed. */}
               <tr style={{ height: `${Math.max(14, 60 - lines.length * 20)}px` }}>
-                <td /><td style={vline} /><td style={vline} /><td style={vline} /><td style={vline} /><td style={vline} /><td style={vline} />
+                <td />{Array.from({ length: 9 }).map((_, k) => <td key={k} style={vline} />)}
               </tr>
               <tr className="font-bold" style={{ borderTop: B, borderBottom: B, background: '#fbf3df' }}>
                 <td className={td} /><td className={td} style={vline} /><td className={td} style={vline} /><td className={td} style={vline} />
                 <td className={td} style={vline} />
+                <td className={`${td} text-right`} style={vline}>{w3(totGross)}</td>
                 <td className={`${td} text-right`} style={vline}>{w3(totNet)}</td>
+                <td className={td} style={vline} />
+                <td className={`${td} text-right`} style={vline}>{totMaking ? n2(totMaking) : ''}</td>
                 <td className={`${td} text-right`} style={vline}>{n2(subtotal)}</td>
               </tr>
             </tbody>
