@@ -127,7 +127,7 @@ const isArtificial = (item) => item.metal === 'artificial' || /^ART-/i.test(Stri
 // Saves one bill inside a transaction: checks payments, marks the pieces sold, writes the invoice and stock movements.
 // Used by billing AND by an approved exchange. `payments` can be a list, or a function (calc) => list when the total is
 // only known after pricing.
-export async function createInvoiceTx(session, { req, codes, discount = 0, overrides = {}, lineEdits = [], huids = {}, payments, placeOfSupply, customerId: customerIdIn, customer: customerIn, idempotencyKey, exchangeOf }) {
+export async function createInvoiceTx(session, { req, codes, discount = 0, overrides = {}, lineEdits = [], huids = {}, payments, placeOfSupply, customerId: customerIdIn, customer: customerIn, idempotencyKey, exchangeOf, remark }) {
   const { ordered, calc, settings, interState, shopState } = await quote({ codes, discount, overrides, lineEdits, role: req.user.role, session, placeOfSupply });
 
   const pays = typeof payments === 'function' ? payments(calc) : payments;
@@ -161,7 +161,7 @@ export async function createInvoiceTx(session, { req, codes, discount = 0, overr
   const invoiceNo = await nextNumber('invoice', settings.invoicePrefix || 'INV', session);
   const [inv] = await Invoice.create(
     [{
-      invoiceNo, idempotencyKey, branch: req.user.branch, exchangeOf, customerId, customer,
+      invoiceNo, idempotencyKey, branch: req.user.branch, exchangeOf, customerId, customer, remark: remark || undefined,
       shop: { name: settings.shopName, gstin: settings.gstin, licenseNo: settings.licenseNo, address: settings.address, phone: settings.phone, stateCode: shopState },
       placeOfSupply: placeOfSupply || shopState, interState,
       lines: calc.lines.map(({ item, rate, price, edits }) => ({
@@ -198,6 +198,7 @@ router.post('/', need('billing.create'), idempotent, async (req, res, next) => {
     const invoice = await runInTransaction((session) => createInvoiceTx(session, {
       req, codes, discount, overrides, lineEdits, huids, payments: pays, placeOfSupply,
       customerId: req.body.customerId, customer: { name: req.body.customer?.name, phone: req.body.customer?.phone }, idempotencyKey: req.idempotencyKey,
+      remark: String(req.body.remark || '').trim().slice(0, 300),
     }));
 
     // Every price change and every line edit is logged with the original value and the reason.
