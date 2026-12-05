@@ -332,7 +332,8 @@ function A4Invoice({ invoice, shop, logo, tz, copy, detailed, returns }) {
           <div className="flex-1">
             <div className="px-2 py-0.5" style={{ borderBottom: B }}>Rs.: <b className="italic" style={{ color: '#5a3309' }}>{amountInWords(invoice.grandTotal)}</b></div>
             <div className="px-2 py-0.5" style={{ borderBottom: B }}>
-              Narration :{notes.map((n) => <div key={n} className="pl-2 font-semibold" style={{ color: '#a3262f' }}>{n}</div>)}
+              Narration :{invoice.remark && <span className="pl-1 font-semibold whitespace-pre-line">{invoice.remark}</span>}
+              {notes.map((n) => <div key={n} className="pl-2 font-semibold" style={{ color: '#a3262f' }}>{n}</div>)}
             </div>
             <div className="flex gap-10 px-2 pt-1 pl-10">
               {paid.length
@@ -426,6 +427,7 @@ function ThermalInvoice({ invoice, shop, logo, tz, copy, detailed, returns }) {
         <div className="flex justify-between border-t border-paper-line pt-1 text-base font-extrabold text-ink"><dt>Total</dt><dd>{money(invoice.grandTotal)}</dd></div>
       </dl>
       <div className="mt-3 text-slate-600">Paid by: {pay}</div>
+      {invoice.remark && <div className="mt-1 whitespace-pre-line"><b>Remark:</b> {invoice.remark}</div>}
       {notes.map((n) => <div key={n} className="mt-1 font-semibold text-red-700">{n}</div>)}
     </>
   );
