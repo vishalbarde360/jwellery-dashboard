@@ -304,13 +304,13 @@ export default function Purchases() {
                     </div>
                   </div>
                   <div className="grid gap-2 md:grid-cols-5">
-                    <div><label className="label">Actual weight g</label>
+                    <div><label className="label">Net weight g</label>
                       <input required className="input" inputMode="decimal" value={l.grossWeight} onChange={(e) => setLine(i, 'grossWeight', e.target.value)} /></div>
                     <div><label className="label">Net weight g</label>
                       <input required className="input" inputMode="decimal" value={l.netWeight} onChange={(e) => setLine(i, 'netWeight', e.target.value)} /></div>
                     <div><label className="label">Stone g (auto)</label>
                       <input className="input bg-paper-line/30" readOnly tabIndex={-1} value={stoneOf(l.grossWeight, l.netWeight)} /></div>
-                    <div><label className="label">Cost per piece ₹</label>
+                    <div><label className="label">Purchase price ₹</label>
                       <input className="input" inputMode="decimal" value={l.costPrice} onChange={(e) => setLine(i, 'costPrice', e.target.value)} /></div>
                     <div><label className="label">Quantity</label>
                       <input required className="input" inputMode="numeric" value={l.quantity} onChange={(e) => setLine(i, 'quantity', e.target.value.replace(/\D/g, ''))} /></div>
