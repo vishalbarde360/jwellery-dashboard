@@ -258,6 +258,84 @@ router.get('/:id/detail', needAny('billing.create', 'sales.read'), async (req, r
   res.json({ invoice: inv, returns, createdBy, overrides, movements });
 });
 
+// CANCEL A BILL (owner only). The bill is not erased: GST needs every number kept. It is marked "void",
+// drops out of sales, reports and the customer's link, and its pieces go back into stock.
+router.post('/:id/void', need('invoices.void'), async (req, res) => {
+  const reason = String(req.body.reason || '').trim();
+  if (reason.length < 3) throw new HttpError(400, 'Write why the bill is being cancelled');
+
+  const inv = await runInTransaction(async (session) => {
+    const bill = await Invoice.findById(req.params.id).session(session);
+    if (!bill) throw new HttpError(404, 'Invoice not found');
+    if (bill.status !== 'paid') throw new HttpError(409, 'This bill is already cancelled');
+    if (bill.exchangeOf?.invoiceNo) throw new HttpError(409, `This bill was made by exchange against ${bill.exchangeOf.invoiceNo}. It cannot be cancelled.`);
+    const ret = await Return.findOne({ invoiceNo: bill.invoiceNo, status: { $ne: 'rejected' } }).session(session).lean();
+    if (ret) throw new HttpError(409, `This bill has a return or exchange (${ret.returnNo}). It cannot be cancelled.`);
+
+    const codes = bill.lines.map((l) => l.barcode);
+    const items = await Item.find({ barcode: { $in: codes } }).session(session);
+    for (const c of codes) {
+      const it = items.find((x) => x.barcode === c);
+      if (!it) throw new HttpError(409, `Piece ${c} was not found in stock records`);
+      if (it.status !== 'sold') throw new HttpError(409, `Piece ${c} is no longer "sold" (now ${it.status}). The bill cannot be cancelled.`);
+    }
+    for (const it of items) { it.status = 'available'; await it.save({ session }); }
+    await StockMovement.insertMany(items.map((it) => ({
+      item: it._id, type: 'adjustment', toStatus: 'available', ref: bill.invoiceNo, by: req.user._id, note: `Bill ${bill.invoiceNo} cancelled: ${reason}`,
+    })), { session });
+
+    bill.status = 'void';
+    bill.voidReason = reason;
+    bill.voidedAt = new Date();
+    bill.voidedBy = req.user._id;
+    await bill.save({ session });
+    return bill;
+  });
+  audit(req, 'invoice.void', 'Invoice', inv.invoiceNo, { reason, total: inv.grandTotal, pieces: inv.lines.map((l) => l.barcode) });
+  res.json(inv);
+});
+
+// DELETE A BILL (owner only, on request). The bill is removed for good. Its pieces go back into stock (if it was
+// not already cancelled). A full copy of the bill is kept in the audit log, and its number is never given out again.
+// Note for GST: a missing bill number can be questioned in an audit. Cancelling ("void") keeps the record instead.
+router.delete('/:id', need('invoices.delete'), async (req, res) => {
+  const reason = String(req.body?.reason || '').trim();
+  if (reason.length < 3) throw new HttpError(400, 'Write why the bill is being deleted');
+
+  const removed = await runInTransaction(async (session) => {
+    const bill = await Invoice.findById(req.params.id).session(session);
+    if (!bill) throw new HttpError(404, 'Invoice not found');
+    if (bill.exchangeOf?.invoiceNo) throw new HttpError(409, `This bill was made by exchange against ${bill.exchangeOf.invoiceNo}. It cannot be deleted.`);
+    const ret = await Return.findOne({ invoiceNo: bill.invoiceNo, status: { $ne: 'rejected' } }).session(session).lean();
+    if (ret) throw new HttpError(409, `This bill has a return or exchange (${ret.returnNo}). It cannot be deleted.`);
+
+    // A paid bill still holds its pieces as "sold": put them back in stock first.
+    if (bill.status === 'paid') {
+      const codes = bill.lines.map((l) => l.barcode);
+      const items = await Item.find({ barcode: { $in: codes } }).session(session);
+      for (const c of codes) {
+        const it = items.find((x) => x.barcode === c);
+        if (it && it.status !== 'sold') throw new HttpError(409, `Piece ${c} is no longer "sold" (now ${it.status}). The bill cannot be deleted.`);
+      }
+      for (const it of items) { it.status = 'available'; await it.save({ session }); }
+      if (items.length) {
+        await StockMovement.insertMany(items.map((it) => ({
+          item: it._id, type: 'adjustment', toStatus: 'available', ref: bill.invoiceNo, by: req.user._id, note: `Bill ${bill.invoiceNo} deleted: ${reason}`,
+        })), { session });
+      }
+    }
+    const copy = bill.toObject();
+    await Invoice.deleteOne({ _id: bill._id }).session(session);
+    return copy;
+  });
+  audit(req, 'invoice.delete', 'Invoice', removed.invoiceNo, {
+    reason, total: removed.grandTotal, status: removed.status, customer: removed.customer?.name, phone: removed.customer?.phone,
+    createdAt: removed.createdAt, pieces: removed.lines.map((l) => ({ barcode: l.barcode, name: l.name, total: l.total })),
+    payments: removed.payments,
+  });
+  res.json({ ok: true, invoiceNo: removed.invoiceNo });
+});
+
 // Reprinting changes nothing. It only leaves a line in the audit log.
 router.post('/:id/reprint', needAny('billing.create', 'sales.read'), async (req, res) => {
   const inv = await Invoice.findById(req.params.id).lean();
