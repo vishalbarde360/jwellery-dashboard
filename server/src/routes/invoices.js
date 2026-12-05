@@ -121,6 +121,9 @@ router.post('/preview', need('billing.create'), async (req, res) => {
   });
 });
 
+// Artificial Design pieces: metal "artificial", or an SKU from the Artificial Design collection (ART-...).
+const isArtificial = (item) => item.metal === 'artificial' || /^ART-/i.test(String(item.sku || ''));
+
 // Saves one bill inside a transaction: checks payments, marks the pieces sold, writes the invoice and stock movements.
 // Used by billing AND by an approved exchange. `payments` can be a list, or a function (calc) => list when the total is
 // only known after pricing.
@@ -163,6 +166,7 @@ export async function createInvoiceTx(session, { req, codes, discount = 0, overr
       placeOfSupply: placeOfSupply || shopState, interState,
       lines: calc.lines.map(({ item, rate, price, edits }) => ({
         item: item._id, barcode: item.barcode, name: item.name, metal: item.metal, purity: item.purity,
+        ...(isArtificial(item) ? { artificial: true, hsn: '7117' } : { hsn: item.hsn || '7113' }),
         huid: huids[item.barcode] || undefined,
         grossWeight: item.grossWeight, netWeight: item.netWeight, ratePerGram: rate, breakup: price, total: price.total,
         charges: { priceMethod: item.priceMethod || 'weight', wastagePercent: item.wastagePercent, makingType: item.makingType, makingValue: item.makingValue, stoneValue: item.stoneValue, fixedPrice: item.fixedPrice, gstPercent: settings.gstPercent ?? 3, roundTo: settings.roundTo ?? 1 },
