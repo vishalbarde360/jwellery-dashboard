@@ -7,7 +7,7 @@ import { Notice, Table } from '../components/Bits';
 // Must match the server: routes/purchases.js and models/Purchase.js
 const METALS = [['gold', 'Gold'], ['silver', 'Silver'], ['artificial', 'Artificial']];
 const PURITY_OPTS = {
-  gold: [['24K', '24K'], ['22K', '22K'], ['20K', '20K'], ['18K', '18K'], ['14K', '14K']],
+  gold: [['24K', '24K'], ['22K', '22K'], ['20K', '20K'], ['18K', '18K'], ['14K', '14K'],['9K','9K']],
   silver: [['60', 'S 60 Stamp'], ['70', 'S 70 Stamp'], ['91', 'S 91 Stamp'], ['925', 'S 92.5 Sterling Silver'], ['999', 'S 99.99 Silver']],
 };
 const DEFAULT_PURITY = { gold: '22K', silver: '925', artificial: '' };
