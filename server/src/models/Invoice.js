@@ -49,6 +49,10 @@ const s = new mongoose.Schema(
     status: { type: String, enum: ['paid', 'void'], default: 'paid' },
     // Set when this bill was made by exchanging pieces from an older bill.
     exchangeOf: { invoiceNo: String, returnNo: String },
+    // Cancelled bill: kept for GST records (its number is never reused), but it no longer counts as a sale.
+    voidReason: String,
+    voidedAt: Date,
+    voidedBy: { type: mongoose.Schema.Types.ObjectId, ref: 'User' },
     // Random token for the customer's public bill link (/bill/:token). Created automatically for every new invoice.
     publicToken: { type: String, default: () => crypto.randomBytes(8).toString('hex'), index: true },
     createdBy: { type: mongoose.Schema.Types.ObjectId, ref: 'User' },
