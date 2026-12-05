@@ -5,6 +5,10 @@ const lineSchema = new mongoose.Schema(
   {
     item: { type: mongoose.Schema.Types.ObjectId, ref: 'Item', required: true },
     barcode: String, name: String, metal: String, purity: String,
+    // Artificial (imitation) jewellery: these pieces are saved with metal "gold" and an SKU starting ART-,
+    // so the flag is worked out at billing and kept here. The bill then uses the short artificial layout.
+    artificial: Boolean,
+    hsn: String,
     // Hallmark HUID typed at billing (6 letters / digits). Optional.
     huid: { type: String, trim: true, uppercase: true, match: /^[A-Z0-9]{6}$/ },
     grossWeight: Number, netWeight: Number, ratePerGram: Number,
