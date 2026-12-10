@@ -6,6 +6,7 @@ import { money } from '../status';
 import { fmtDateTime } from '../format';
 import { Badge, Notice, Table } from '../components/Bits';
 import DeleteConfirmModal from '../components/DeleteConfirmModal';
+import CancelBillModal from '../components/CancelBillModal';
 import InvoiceView from '../components/InvoiceView';
 import FormatToggle from '../components/FormatToggle';
 import PriceBreakup from '../components/PriceBreakup';
@@ -24,18 +25,38 @@ export default function InvoiceDetail() {
   const [deleteNumber, setDeleteNumber] = useState('');
   const [deleteError, setDeleteError] = useState('');
   const [deleting, setDeleting] = useState(false);
+  const [cancelOpen, setCancelOpen] = useState(false);
+  const [cancelReason, setCancelReason] = useState('');
+  const [cancelError, setCancelError] = useState('');
+  const [cancelling, setCancelling] = useState(false);
   useEffect(() => { api.get(`/invoices/${id}/detail`).then((r) => setD(r.data)).catch((e) => setMsg({ type: 'err', text: errMsg(e) })); }, [id]);
 
+  const openCancelBill = () => {
+    setCancelReason('');
+    setCancelError('');
+    setCancelOpen(true);
+  };
+
+  const closeCancelBill = () => {
+    if (cancelling) return;
+    setCancelOpen(false);
+    setCancelError('');
+  };
+
   const voidBill = async () => {
-    const reason = window.prompt(`Cancel bill ${d.invoice.invoiceNo}?\n\nIts pieces go back into stock and it stops counting as a sale. The bill number stays in the records (GST).\n\nWhy is it being cancelled?`);
-    if (reason === null) return;
-    if (reason.trim().length < 3) return setMsg({ type: 'err', text: 'Write the reason for cancelling the bill.' });
+    if (cancelling) return;
+    const reason = cancelReason.trim();
+    if (reason.length < 3) return setCancelError('Write a reason of at least 3 characters to cancel this bill.');
+    setCancelError('');
+    setCancelling(true);
     try {
-      await api.post(`/invoices/${id}/void`, { reason: reason.trim() });
+      await api.post(`/invoices/${id}/void`, { reason });
       const r = await api.get(`/invoices/${id}/detail`);
       setD(r.data);
+      setCancelOpen(false);
       setMsg({ type: 'ok', text: `Bill ${r.data.invoice.invoiceNo} cancelled. Its pieces are back in stock.` });
-    } catch (x) { setMsg({ type: 'err', text: errMsg(x) }); }
+    } catch (x) { setCancelError(errMsg(x)); }
+    finally { setCancelling(false); }
   };
 
   const openDeleteBill = () => {
@@ -77,7 +98,7 @@ export default function InvoiceDetail() {
         <button className="btn-ghost" onClick={() => nav(-1)}>Back</button>
         <h1 className="text-2xl font-extrabold text-ink">{inv.invoiceNo}</h1>
         <span className={`rounded px-2 py-0.5 text-xs font-bold ${inv.status === 'paid' ? 'bg-leaf-soft text-leaf' : 'bg-ruby-soft text-ruby'}`}>{inv.status === 'paid' ? 'Paid' : 'Cancelled'}</span>
-        {inv.status === 'paid' && can('invoices.void') && <button className="rounded-md border border-ruby px-3 py-1.5 text-sm font-semibold text-ruby hover:bg-ruby-soft" onClick={voidBill}>Cancel bill</button>}
+        {inv.status === 'paid' && can('invoices.void') && <button className="rounded-md border border-ruby px-3 py-1.5 text-sm font-semibold text-ruby hover:bg-ruby-soft" onClick={openCancelBill}>Cancel bill</button>}
         {can('invoices.delete') && <button className="rounded-md bg-ruby px-3 py-1.5 text-sm font-semibold text-white hover:opacity-90" onClick={openDeleteBill}>Delete bill</button>}
         <div role="tablist" className="ml-auto flex gap-2">
           {[['details', 'Details'], ['print', 'Print copy']].map(([k, l]) => <button key={k} role="tab" aria-selected={tab === k} onClick={() => setTab(k)} className={`rounded-md px-3 py-1.5 text-sm font-semibold ${tab === k ? 'bg-ink text-white' : 'border border-paper-line bg-white'}`}>{l}</button>)}
@@ -101,6 +122,17 @@ export default function InvoiceDetail() {
         busy={deleting}
         onCancel={closeDeleteBill}
         onConfirm={deleteBill}
+      />
+      <CancelBillModal
+        open={cancelOpen}
+        invoiceNo={inv.invoiceNo}
+        details={`${inv.customer?.name || 'Walk-in customer'} · ${money(inv.grandTotal)}`}
+        reason={cancelReason}
+        onReasonChange={(value) => { setCancelReason(value); setCancelError(''); }}
+        error={cancelError}
+        busy={cancelling}
+        onCancel={closeCancelBill}
+        onConfirm={voidBill}
       />
       {inv.status === 'void' && (
         <div className="rounded-md border border-ruby/30 bg-ruby-soft p-3 text-sm text-ruby print:hidden">
