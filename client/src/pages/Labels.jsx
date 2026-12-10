@@ -28,6 +28,15 @@ export default function Labels() {
   useEffect(() => { api.get('/items', { params: { q, status: 'available', limit: 200 } }).then((r) => { setItems(r.data); if (sp.get('q') && r.data.length === 1) setPicked({ [r.data[0]._id]: true }); }).catch((e) => setMsg({ type: 'err', text: errMsg(e) })); }, [q]); // eslint-disable-line
 
   const chosen = items.filter((i) => picked[i._id]);
+  const allShownSelected = items.length > 0 && items.every((i) => picked[i._id]);
+  const toggleAllShown = () => setPicked((current) => {
+    const next = { ...current };
+    for (const item of items) {
+      if (allShownSelected) delete next[item._id];
+      else next[item._id] = true;
+    }
+    return next;
+  });
 
   // Page setup and grid layout for printing only.
   const printCss = `@media print {
@@ -44,7 +53,7 @@ export default function Labels() {
         <Notice msg={msg} />
         <div className="flex flex-wrap items-center gap-3">
           <input aria-label="Search" className="input !w-72" placeholder="Search barcode, name or SKU" value={q} onChange={(e) => setQ(e.target.value)} />
-          <button className="btn-ghost" onClick={() => setPicked(Object.fromEntries(items.map((i) => [i._id, true])))}>Select all shown</button>
+          <button className="btn-primary" disabled={!items.length} onClick={toggleAllShown}>{allShownSelected ? 'Deselect all shown' : 'Select all shown'}</button>
           <label className="flex items-center gap-2 text-sm text-slate-600">
             Labels across
             <select aria-label="Labels across" className="input !w-20" value={cols} onChange={(e) => setCols(Number(e.target.value))}>

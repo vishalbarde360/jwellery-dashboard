@@ -345,9 +345,11 @@ function A4Invoice({ invoice, shop, logo, tz, copy, detailed, returns }) {
           <div className="w-[210px]" style={{ borderLeft: B }}>
             <div className="px-1.5 py-0.5 leading-tight">
               {[
-                [`ADD CGST ${gstPct / 2}%`, cgst],
-                [`ADD SGST ${gstPct / 2}%`, sgst],
-                [`ADD IGST ${gstPct}%`, igst],
+                ...(gst > 0 ? [
+                  [`ADD CGST ${gstPct / 2}%`, cgst],
+                  [`ADD SGST ${gstPct / 2}%`, sgst],
+                  [`ADD IGST ${gstPct}%`, igst],
+                ] : []),
                 ['Less Disc.', discount],
                 ['Round Off', roundOff],
               ].map(([k, v]) => <div key={k} className="flex justify-between"><span>{k}</span><span>{n2(v)}</span></div>)}
@@ -418,12 +420,12 @@ function ThermalInvoice({ invoice, shop, logo, tz, copy, detailed, returns }) {
       <dl className="mt-3 space-y-1">
         <div className="flex justify-between"><dt>Value</dt><dd>{money(invoice.subtotal)}</dd></div>
         {invoice.discount > 0 && <div className="flex justify-between"><dt>Discount</dt><dd>-{money(invoice.discount)}</dd></div>}
-        {invoice.igst > 0
+        {invoice.gst > 0 && (invoice.igst > 0
           ? <div className="flex justify-between"><dt>IGST</dt><dd>{money(invoice.igst)}</dd></div>
           : <>
               <div className="flex justify-between"><dt>CGST</dt><dd>{money(invoice.cgst ?? invoice.gst / 2)}</dd></div>
               <div className="flex justify-between"><dt>SGST</dt><dd>{money(invoice.sgst ?? invoice.gst - invoice.gst / 2)}</dd></div>
-            </>}
+            </>)}
         {roundOff !== 0 && <div className="flex justify-between text-slate-500"><dt>Round off</dt><dd>{roundOff > 0 ? '+' : '−'}{money(Math.abs(roundOff))}</dd></div>}
         <div className="flex justify-between border-t border-paper-line pt-1 text-base font-extrabold text-ink"><dt>Total</dt><dd>{money(invoice.grandTotal)}</dd></div>
       </dl>

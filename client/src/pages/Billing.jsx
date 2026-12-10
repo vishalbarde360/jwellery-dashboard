@@ -499,12 +499,12 @@ export default function Billing() {
           )}
 
           <div className="flex justify-between border-t border-[#f0e6d4] pt-2"><span className="font-semibold">Taxable amount</span><b>{money(taxable)}</b></div>
-          {quote?.igst > 0
+          {quote?.gst > 0 && (quote.igst > 0
             ? <div className="flex justify-between"><span className="text-stone-600">IGST</span><b>{money(quote.igst)}</b></div>
             : <>
                 <div className="flex justify-between"><span className="text-stone-600">CGST</span><b>{money(quote?.cgst)}</b></div>
                 <div className="flex justify-between"><span className="text-stone-600">SGST</span><b>{money(quote?.sgst)}</b></div>
-              </>}
+              </>)}
           {quote && roundOff !== 0 && <div className="flex justify-between text-stone-500"><span>Round off</span><span>{roundOff > 0 ? '+' : '−'}{money(Math.abs(roundOff))}</span></div>}
 
           <div className="mt-2 rounded-xl p-4 text-white" style={{ background: `linear-gradient(120deg, ${MAROON}, #6b2236)` }}>

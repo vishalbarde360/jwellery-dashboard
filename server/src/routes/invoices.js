@@ -17,12 +17,18 @@ import { HttpError } from '../utils/errors.js';
 import { audit } from '../utils/audit.js';
 import { dayRange, isDateStr } from '../utils/dates.js';
 import { escapeRegex } from '../utils/text.js';
+import { isArtificialItem } from '../utils/pricing.js';
 
 const router = Router();
 router.use(protect);
 const MODES = ['cash', 'card', 'upi', 'bank'];
 const MAKING_TYPES = ['percent', 'per_gram', 'fixed'];
 const HUID_RE = /^[A-Z0-9]{6}$/;
+const invoiceGstPercent = (calc, settings) => (
+  calc.lines.length > 0 && calc.lines.every(({ item }) => isArtificialItem(item))
+    ? 0
+    : settings.gstPercent ?? 3
+);
 
 // A bill with cash above this amount needs the customer's PAN. Confirm the exact limit with your CA.
 const CASH_PAN_LIMIT = 200000;
@@ -120,7 +126,7 @@ router.post('/preview', need('billing.create'), async (req, res) => {
   const placeOfSupply = parsePlaceOfSupply(req.body.placeOfSupply);
   const { calc, settings, interState } = await quote({ codes, discount, overrides, lineEdits, role: req.user.role, placeOfSupply });
   res.json({
-    subtotal: calc.subtotal, discount, gstPercent: settings.gstPercent ?? 3, taxable: calc.taxable, gst: calc.gst,
+    subtotal: calc.subtotal, discount, gstPercent: invoiceGstPercent(calc, settings), taxable: calc.taxable, gst: calc.gst,
     cgst: calc.cgst, sgst: calc.sgst, igst: calc.igst, interState, grandTotal: calc.grandTotal,
     lines: calc.lines.map((l) => ({
       barcode: l.item.barcode, name: l.item.name, metal: l.item.metal, purity: l.item.purity,
@@ -131,7 +137,7 @@ router.post('/preview', need('billing.create'), async (req, res) => {
 });
 
 // Artificial Design pieces: metal "artificial", or an SKU from the Artificial Design collection (ART-...).
-const isArtificial = (item) => item.metal === 'artificial' || /^ART-/i.test(String(item.sku || ''));
+const isArtificial = isArtificialItem;
 
 // Saves one bill inside a transaction: checks payments, marks the pieces sold, writes the invoice and stock movements.
 // Used by billing AND by an approved exchange. `payments` can be a list, or a function (calc) => list when the total is
@@ -177,10 +183,10 @@ export async function createInvoiceTx(session, { req, codes, discount = 0, overr
         ...(isArtificial(item) ? { artificial: true, hsn: '7117' } : { hsn: item.hsn || '7113' }),
         huid: huids[item.barcode] || undefined,
         grossWeight: item.grossWeight, netWeight: item.netWeight, ratePerGram: rate, breakup: price, total: price.total,
-        charges: { priceMethod: item.priceMethod || 'weight', wastagePercent: item.wastagePercent, makingType: item.makingType, makingValue: item.makingValue, stoneValue: item.stoneValue, fixedPrice: item.fixedPrice, gstPercent: settings.gstPercent ?? 3, roundTo: settings.roundTo ?? 1 },
+        charges: { priceMethod: item.priceMethod || 'weight', wastagePercent: item.wastagePercent, makingType: item.makingType, makingValue: item.makingValue, stoneValue: item.stoneValue, fixedPrice: item.fixedPrice, gstPercent: isArtificial(item) ? 0 : (settings.gstPercent ?? 3), roundTo: settings.roundTo ?? 1 },
         edits: edits || undefined, // what a manager changed on this line, with the reason (set by the pricing step)
       })),
-      subtotal: calc.subtotal, discount, gstPercent: settings.gstPercent ?? 3, taxable: calc.taxable, gst: calc.gst, cgst: calc.cgst, sgst: calc.sgst, igst: calc.igst, grandTotal: calc.grandTotal,
+      subtotal: calc.subtotal, discount, gstPercent: invoiceGstPercent(calc, settings), taxable: calc.taxable, gst: calc.gst, cgst: calc.cgst, sgst: calc.sgst, igst: calc.igst, grandTotal: calc.grandTotal,
       amountPaid: paid, payments: pays, status: 'paid', createdBy: req.user._id,
     }],
     { session }

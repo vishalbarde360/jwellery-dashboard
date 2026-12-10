@@ -29,6 +29,12 @@ const SECTIONS = [
     ],
   },
   {
+    title: 'SUPPLIER MANAGEMENT',
+    items: [
+      { to: '/suppliers', label: 'Suppliers', icon: '♙', any: ['purchases.draft', 'purchases.read'] },
+    ],
+  },
+  {
     title: 'OPERATIONS',
     items: [
       { to: '/rates', label: 'Daily Rates', icon: '◔', perm: 'rates.read', badge: 'Live', tone: 'green' },
@@ -40,9 +46,10 @@ const SECTIONS = [
     items: [
       { to: '/users', label: 'Users', icon: '☻', perm: 'users.manage' },
       { to: '/audit', label: 'Audit Log', icon: '☷', perm: 'audit.read' },
+      { to: '/account', label: 'My account', icon: '◉' },
       { to: '/settings', label: 'Shop Setup', icon: '⚙', perm: 'settings.write' },
       { to: '/system', label: 'Backups', icon: '⛁', perm: 'system.config' },
-      { to: '/roles', label: 'Roles and Access', icon: '⚿' },
+      { to: '/roles', label: 'Roles and Access', icon: '⚿', perm: 'access.policy' },
       { to: '/scope', label: 'Version 1 Scope', icon: '✓', badge: 'v1.0' },
     ],
   },

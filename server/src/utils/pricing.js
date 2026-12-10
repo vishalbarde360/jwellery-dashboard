@@ -17,7 +17,8 @@ export const usesFixedPrice = (item) => isArtificialItem(item) || (item?.priceMe
  * overrideSubtotal (optional): a manager's logged price change for this piece (before tax).
  */
 export function priceItem(item, ratePerGram, { gstPercent = 3, discount = 0, roundTo = 1, overrideSubtotal, interState = false } = {}) {
-  const method = isArtificialItem(item) ? 'fixed' : item.priceMethod || 'weight';
+  const artificial = isArtificialItem(item);
+  const method = artificial ? 'fixed' : item.priceMethod || 'weight';
   let metal = D(0), wastage = D(0), making = D(0), stones = D(0), fixed = D(0);
 
   if (method === 'fixed') {
@@ -40,7 +41,8 @@ export function priceItem(item, ratePerGram, { gstPercent = 3, discount = 0, rou
   const subtotal = overridden ? r2(D(overrideSubtotal)) : calculated;
   const disc = r2(D(discount));
   const taxable = Decimal.max(subtotal.minus(disc), 0);
-  const gst = r2(taxable.times(D(gstPercent)).div(100));
+  const applicableGstPercent = artificial ? 0 : gstPercent;
+  const gst = r2(taxable.times(D(applicableGstPercent)).div(100));
   // Same-state sale: GST is split into CGST + SGST (halves that add up to EXACTLY the GST). Other-state sale: all IGST.
   const igst = interState ? gst : D(0);
   const cgst = interState ? D(0) : r2(gst.div(2));

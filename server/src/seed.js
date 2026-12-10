@@ -4,6 +4,7 @@ import mongoose from 'mongoose';
 import { tenantStore } from './config/tenantContext.js';
 import Tenant from './models/Tenant.js';
 import User from './models/User.js';
+import CustomRole from './models/CustomRole.js';
 import Branch from './models/Branch.js';
 import Product from './models/Product.js';
 import Item from './models/Item.js';
@@ -24,7 +25,7 @@ import Customer from './models/Customer.js';
 await mongoose.connect(process.env.MONGO_URI);
 
 await tenantStore.run({ bypass: true }, async () => {
-  for (const m of [Tenant, User, Branch, Product, Item, Rate, Setting, Invoice, StockMovement, AuditLog, Counter, IdempotencyKey, StockAdjustment, Supplier, Purchase, Return, Customer, StockCount]) {
+  for (const m of [Tenant, User, CustomRole, Branch, Product, Item, Rate, Setting, Invoice, StockMovement, AuditLog, Counter, IdempotencyKey, StockAdjustment, Supplier, Purchase, Return, Customer, StockCount]) {
     await m.deleteMany({});
   }
 

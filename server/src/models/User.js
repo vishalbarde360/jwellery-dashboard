@@ -7,9 +7,11 @@ const userSchema = new mongoose.Schema(
     name: { type: String, required: true, trim: true },
     username: { type: String, required: true, unique: true, lowercase: true, trim: true },
     password: { type: String, required: true, select: false },
-    role: { type: String, enum: ['owner', 'manager', 'cashier', 'inventory', 'accountant', 'sysadmin'], default: 'cashier' },
+    role: { type: String, required: true, default: 'cashier', trim: true },
     branch: { type: mongoose.Schema.Types.ObjectId, ref: 'Branch' },
     active: { type: Boolean, default: true },
+    tokenVersion: { type: Number, default: 0 },
+    mustChangePassword: { type: Boolean, default: false },
   },
   { timestamps: true }
 );

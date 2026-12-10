@@ -20,6 +20,8 @@ const line = new mongoose.Schema({
   // from metal + name + purity when the goods are received.
   product: { type: mongoose.Schema.Types.ObjectId, ref: 'Product' },
   metal: { type: String, enum: ['gold', 'silver', 'artificial'] }, // required for new purchases: see pre('validate')
+  category: { type: String, trim: true }, // jewellery type used for product SKU generation
+  sku: { type: String, trim: true, uppercase: true }, // assigned when the receipt is confirmed
   name: { type: String, trim: true },
   purity: { type: String, default: '' }, // empty for artificial
   netWeight: { type: Number, min: 0 },
@@ -59,6 +61,7 @@ s.pre('validate', function checkNew(next) {
   this.lines.forEach((l, i) => {
     const at = `lines.${i}`;
     if (!l.metal) this.invalidate(`${at}.metal`, 'Choose gold, silver or artificial');
+    if (l.metal !== 'artificial' && !l.category) this.invalidate(`${at}.category`, 'Choose the product type');
     if (!l.name) this.invalidate(`${at}.name`, 'Enter the product name');
     if (l.metal && l.metal !== 'artificial' && !l.purity) this.invalidate(`${at}.purity`, 'Choose the purity');
     if (l.metal === 'artificial' && !(Number.isFinite(l.sellingPrice) && l.sellingPrice > 0)) this.invalidate(`${at}.sellingPrice`, 'Enter an artificial jewellery selling price above 0');

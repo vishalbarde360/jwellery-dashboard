@@ -22,8 +22,9 @@ export function AuthProvider({ children }) {
     localStorage.setItem('wn_token', data.token);
     setUser(data.user);
   };
+  const updateUser = (next) => setUser(next);
   const logout = () => { localStorage.removeItem('wn_token'); setUser(null); };
   const can = (perm) => !!user && (user.permissions.includes('*') || user.permissions.includes(perm));
 
-  return <AuthCtx.Provider value={{ user, loading, login, logout, can, settings, refreshSettings }}>{children}</AuthCtx.Provider>;
+  return <AuthCtx.Provider value={{ user, loading, login, logout, can, settings, refreshSettings, updateUser }}>{children}</AuthCtx.Provider>;
 }

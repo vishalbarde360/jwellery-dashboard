@@ -8,6 +8,7 @@ import { protect, need, needAny } from '../middleware/auth.js';
 import { nextNumber } from '../utils/counter.js';
 import { runInTransaction } from '../utils/tx.js';
 import { HttpError } from '../utils/errors.js';
+import { duplicateField, nextSku } from '../utils/sku.js';
 
 const router = Router();
 router.use(protect);
@@ -16,11 +17,11 @@ const METALS = ['gold', 'silver', 'artificial'];
 const TYPES = ['fresh', 'old_gold', 'job_work'];
 const MAX_QTY = 500;
 const WEIGHT_TOLERANCE = 0.005; // net + stone must match the actual weight within 5 mg
+const collectionForMetal = (metal) => (metal === 'silver' ? 'silver' : metal === 'artificial' ? 'special_design' : 'gold');
 
 // A Product created automatically the first time a new name is received.
 // CHECK these against your Product model (required fields, allowed category values).
 const NEW_PRODUCT = {
-  category: 'Others',
   hsn: { gold: '7113', silver: '7113', artificial: '7117' },
   priceMethod: { gold: 'weight', silver: 'weight', artificial: 'fixed' }, // artificial is not priced by metal rate
   defaultWastagePercent: 0,
@@ -59,6 +60,8 @@ router.post('/', need('purchases.draft'), async (req, res) => {
     const metal = String(l.metal || '').toLowerCase();
     const name = String(l.name || '').trim();
     if (!METALS.includes(metal)) throw new HttpError(400, `${at}: choose gold, silver or artificial`);
+    const category = metal === 'artificial' ? '' : String(l.category || '').trim().toLowerCase();
+    if (metal !== 'artificial' && !category) throw new HttpError(400, `${at}: choose the product type`);
     if (!name) throw new HttpError(400, `${at}: enter the product name`);
     const purity = metal === 'artificial' ? '' : String(l.purity || '').trim();
     if (metal !== 'artificial' && !purity) throw new HttpError(400, `${at}: choose the purity`);
@@ -80,7 +83,7 @@ router.post('/', need('purchases.draft'), async (req, res) => {
     const sellingPrice = metal === 'artificial' ? Number(l.sellingPrice) : undefined;
     if (metal === 'artificial' && !(Number.isFinite(sellingPrice) && sellingPrice > 0)) throw new HttpError(400, `${at}: enter a selling price above 0`);
 
-    return { metal, name, purity, grossWeight: gross, netWeight: net, stoneWeight: stone, costPrice, sellingPrice, quantity };
+    return { metal, category, name, purity, grossWeight: gross, netWeight: net, stoneWeight: stone, costPrice, sellingPrice, quantity };
   });
 
   const purchaseNo = await nextNumber('purchase', 'PUR');
@@ -100,87 +103,143 @@ router.post('/:id/cancel', need('purchases.draft'), async (req, res) => {
 router.post('/:id/confirm', need('stock.receive'), async (req, res, next) => {
   try {
     const pieces = req.body.pieces;
-    const out = await runInTransaction(async (session) => {
-      const p = await Purchase.findById(req.params.id).session(session);
-      if (!p) throw new HttpError(404, 'Purchase not found');
-      if (p.status !== 'draft') throw new HttpError(409, 'This purchase is already confirmed or cancelled');
+    let out;
+    for (let attempt = 0; attempt < 5; attempt += 1) {
+      try {
+        out = await runInTransaction(async (session) => {
+          const p = await Purchase.findById(req.params.id).session(session);
+          if (!p) throw new HttpError(404, 'Purchase not found');
+          if (p.status !== 'draft') throw new HttpError(409, 'This purchase is already confirmed or cancelled');
 
-      const qtyOf = (l) => Math.max(parseInt(l.quantity, 10) || 1, 1); // old drafts have no quantity: one piece
-      const expected = p.lines.reduce((t, l) => t + qtyOf(l), 0);
-      if (!Array.isArray(pieces) || pieces.length !== expected) throw new HttpError(400, `Enter the checked details for all ${expected} pieces`);
+          const qtyOf = (l) => Math.max(parseInt(l.quantity, 10) || 1, 1); // old drafts have no quantity: one piece
+          const expected = p.lines.reduce((t, l) => t + qtyOf(l), 0);
+          if (!Array.isArray(pieces) || pieces.length !== expected) throw new HttpError(400, `Enter the checked details for all ${expected} pieces`);
 
-      const byLine = new Map();
-      for (const x of pieces) {
-        const k = String(x.lineId);
-        if (!byLine.has(k)) byLine.set(k, []);
-        byLine.get(k).push(x);
-      }
-      for (const k of byLine.keys()) if (!p.lines.some((l) => String(l._id) === k)) throw new HttpError(400, 'A piece does not belong to this purchase');
-
-      const barcodes = pieces.map((x) => String(x.barcode || '').trim());
-      if (barcodes.some((b) => !b) || new Set(barcodes).size !== barcodes.length) throw new HttpError(400, 'Every piece needs its own barcode');
-      const taken = await Item.find({ barcode: { $in: barcodes } }).session(session).lean();
-      if (taken.length) throw new HttpError(409, `Barcode already used: ${taken.map((t) => t.barcode).join(', ')}`);
-
-      let total = 0;
-      for (const line of p.lines) {
-        const mine = byLine.get(String(line._id)) || [];
-        if (mine.length !== qtyOf(line)) throw new HttpError(400, `${line.name} needs ${qtyOf(line)} checked piece(s), got ${mine.length}`);
-        if (line.metal === 'artificial' && !(Number.isFinite(line.sellingPrice) && line.sellingPrice > 0)) throw new HttpError(400, `${line.name}: this artificial jewellery purchase has no valid selling price`);
-
-        // Old drafts point to a product. New lines are matched by metal + name + purity, and created the first time.
-        let product = line.product ? await Product.findById(line.product).session(session).lean() : null;
-        if (!product) {
-          if (!line.metal || !line.name) throw new HttpError(400, 'A line has no product details');
-          product = await Product.findOne({ metal: line.metal, purity: line.purity || '', name: new RegExp(`^${esc(line.name)}$`, 'i') }).session(session).lean();
-          if (!product) {
-            [product] = await Product.create([{
-              name: line.name, metal: line.metal, purity: line.purity || '', category: NEW_PRODUCT.category, hsn: NEW_PRODUCT.hsn[line.metal],
-              defaultPriceMethod: NEW_PRODUCT.priceMethod[line.metal],
-              defaultWastagePercent: NEW_PRODUCT.defaultWastagePercent, defaultMakingType: NEW_PRODUCT.defaultMakingType, defaultMakingValue: NEW_PRODUCT.defaultMakingValue,
-            }], { session });
+          const byLine = new Map();
+          for (const x of pieces) {
+            const k = String(x.lineId);
+            if (!byLine.has(k)) byLine.set(k, []);
+            byLine.get(k).push(x);
           }
-          line.product = product._id;
-        }
+          for (const k of byLine.keys()) if (!p.lines.some((l) => String(l._id) === k)) throw new HttpError(400, 'A piece does not belong to this purchase');
 
-        for (const x of mine) {
-          const gross = num(x.grossWeight, Number(line.grossWeight));
-          const stone = num(x.stoneWeight, Number(line.stoneWeight) || 0);
-          const net = num(x.netWeight, line.netWeight ?? gross - stone);
-          if (!(gross > 0) || !(net > 0) || stone < 0 || net > gross) throw new HttpError(400, `Check the weights for ${line.name}`);
-          if (Math.abs(net + stone - gross) > WEIGHT_TOLERANCE) throw new HttpError(400, `${line.name}: net weight + stone weight must equal the actual weight`);
-          const cost = num(x.costPrice, Number(line.costPrice)) || 0;
-          const barcode = String(x.barcode).trim();
+          const barcodes = pieces.map((x) => String(x.barcode || '').trim());
+          if (barcodes.some((b) => !b) || new Set(barcodes).size !== barcodes.length) throw new HttpError(400, 'Every piece needs its own barcode');
+          const taken = await Item.find({ barcode: { $in: barcodes } }).session(session).lean();
+          if (taken.length) throw new HttpError(409, `Barcode already used: ${taken.map((t) => t.barcode).join(', ')}`);
 
-          const [item] = await Item.create(
-            [{
-              product: product._id, barcode, name: product.name, category: product.category,
-              metal: product.metal, purity: product.purity, hsn: product.hsn,
-              grossWeight: gross, stoneWeight: stone, netWeight: net,
-              stoneValue: num(x.stoneValue, Number(line.stoneValue)) || 0, costPrice: cost,
-              ...(line.metal === 'artificial' ? { sellingPrice: line.sellingPrice, fixedPrice: line.sellingPrice } : {}),
-              priceMethod: line.metal === 'artificial' ? 'fixed' : product.defaultPriceMethod || 'weight',
-              wastagePercent: product.defaultWastagePercent, makingType: product.defaultMakingType, makingValue: product.defaultMakingValue,
-              branch: req.user.branch, status: 'available',
-            }],
-            { session }
-          );
-          await StockMovement.create([{ item: item._id, type: 'purchase', toStatus: 'available', ref: p.purchaseNo, by: req.user._id, note: 'Goods receipt confirmed' }], { session });
-          line.pieces.push({ barcode: item.barcode, item: item._id, netWeight: net, grossWeight: gross, stoneWeight: stone, costPrice: cost });
-          if (qtyOf(line) === 1) { line.barcode = item.barcode; line.item = item._id; } // keeps old screens and reports working
-          total += cost;
-        }
+          let total = 0;
+          for (const line of p.lines) {
+            const mine = byLine.get(String(line._id)) || [];
+            if (mine.length !== qtyOf(line)) throw new HttpError(400, `${line.name} needs ${qtyOf(line)} checked piece(s), got ${mine.length}`);
+            let product = line.product ? await Product.findById(line.product).session(session).lean() : null;
+            const metal = line.metal || product?.metal;
+            const name = line.name || product?.name;
+            const purity = line.purity || product?.purity || '';
+            if (!METALS.includes(metal) || !name) throw new HttpError(400, 'A line has no product details');
+            if (metal === 'artificial' && !(Number.isFinite(line.sellingPrice) && line.sellingPrice > 0)) throw new HttpError(400, `${name}: this artificial jewellery purchase has no valid selling price`);
+
+            // Reuse a product's SKU when its type matches. Old generic purchase products are adopted into the selected type.
+            const collection = collectionForMetal(metal);
+            const requestedCategory = String(line.category || product?.category || '').trim().toLowerCase();
+            const identity = { metal, name: new RegExp(`^${esc(name)}$`, 'i') };
+            if (metal !== 'artificial') identity.purity = purity;
+            if (!product) {
+              if (requestedCategory) product = await Product.findOne({ ...identity, category: requestedCategory }).session(session).lean();
+              if (!product && requestedCategory) product = await Product.findOne({
+                ...identity,
+                $or: [{ category: /^others?$/i }, { category: { $exists: false } }, { category: null }, { category: '' }],
+              }).session(session).lean();
+              if (!product && !requestedCategory) product = await Product.findOne(identity).session(session).lean();
+            }
+
+            if (!product) {
+              const category = requestedCategory || 'other';
+              const sku = metal === 'artificial' ? undefined : await nextSku(collection, category, session);
+              [product] = await Product.create([{
+                name, ...(sku ? { sku } : {}), metal, purity: metal === 'artificial' ? '' : purity, category, collection,
+                hsn: NEW_PRODUCT.hsn[metal], defaultPriceMethod: NEW_PRODUCT.priceMethod[metal],
+                defaultWastagePercent: NEW_PRODUCT.defaultWastagePercent, defaultMakingType: NEW_PRODUCT.defaultMakingType, defaultMakingValue: NEW_PRODUCT.defaultMakingValue,
+              }], { session });
+            } else {
+              const legacyCategory = !product.category || /^others?$/i.test(String(product.category));
+              const skuType = requestedCategory && legacyCategory ? requestedCategory : product.category || requestedCategory || 'other';
+              const usesSku = metal !== 'artificial';
+              let sku = usesSku ? String(product.sku || '').trim().toUpperCase() : '';
+              if (usesSku && !sku) {
+                const existingPiece = await Item.findOne({ product: product._id, sku: { $exists: true, $nin: ['', null] } }).select('sku').session(session).lean();
+                sku = String(existingPiece?.sku || '').trim().toUpperCase();
+                if (sku) {
+                  const otherOwner = await Product.findOne({ sku, _id: { $ne: product._id } }).select('_id').session(session).lean();
+                  if (otherOwner) sku = '';
+                }
+                if (!sku) sku = await nextSku(collection, skuType, session);
+              }
+              const updates = {};
+              if (usesSku && String(product.sku || '') !== sku) updates.sku = sku;
+              if (!product.collection) updates.collection = collection;
+              if (requestedCategory && legacyCategory) updates.category = requestedCategory;
+              if (metal === 'artificial' && product.purity) updates.purity = '';
+              if (Object.keys(updates).length) product = await Product.findOneAndUpdate({ _id: product._id }, { $set: updates }, { new: true, session }).lean();
+            }
+
+            line.product = product._id;
+            line.sku = product.metal === 'artificial' ? undefined : product.sku;
+            // Bring older pieces for this same product into line, without touching items that already have an SKU.
+            if (product.metal !== 'artificial') {
+              await Item.updateMany(
+                { product: product._id, $or: [{ sku: { $exists: false } }, { sku: null }, { sku: '' }] },
+                { $set: { sku: product.sku } },
+              ).session(session);
+            }
+
+            for (const x of mine) {
+              const gross = num(x.grossWeight, Number(line.grossWeight));
+              const stone = num(x.stoneWeight, Number(line.stoneWeight) || 0);
+              const net = num(x.netWeight, line.netWeight ?? gross - stone);
+              if (!(gross > 0) || !(net > 0) || stone < 0 || net > gross) throw new HttpError(400, `Check the weights for ${line.name}`);
+              if (Math.abs(net + stone - gross) > WEIGHT_TOLERANCE) throw new HttpError(400, `${line.name}: net weight + stone weight must equal the actual weight`);
+              const cost = num(x.costPrice, Number(line.costPrice)) || 0;
+              const barcode = String(x.barcode).trim();
+
+              const [item] = await Item.create(
+                [{
+                  product: product._id, barcode, name: product.name,
+                  ...(product.metal !== 'artificial' && product.sku ? { sku: product.sku } : {}), category: product.category,
+                  metal: product.metal, purity: product.metal === 'artificial' ? '' : product.purity, hsn: product.hsn,
+                  grossWeight: gross, stoneWeight: stone, netWeight: net,
+                  stoneValue: num(x.stoneValue, Number(line.stoneValue)) || 0, costPrice: cost,
+                  ...(product.metal === 'artificial' ? { sellingPrice: line.sellingPrice, fixedPrice: line.sellingPrice } : {}),
+                  priceMethod: product.metal === 'artificial' ? 'fixed' : product.defaultPriceMethod || 'weight',
+                  wastagePercent: product.defaultWastagePercent, makingType: product.defaultMakingType, makingValue: product.defaultMakingValue,
+                  branch: req.user.branch, status: 'available',
+                }],
+                { session }
+              );
+              await StockMovement.create([{ item: item._id, type: 'purchase', toStatus: 'available', ref: p.purchaseNo, by: req.user._id, note: 'Goods receipt confirmed' }], { session });
+              line.pieces.push({ barcode: item.barcode, item: item._id, netWeight: net, grossWeight: gross, stoneWeight: stone, costPrice: cost });
+              if (qtyOf(line) === 1) { line.barcode = item.barcode; line.item = item._id; } // keeps old screens and reports working
+              total += cost;
+            }
+          }
+          p.status = 'confirmed';
+          p.confirmedBy = req.user._id;
+          p.confirmedAt = new Date();
+          p.totalCost = total;
+          await p.save({ session });
+          return p;
+        });
+        break;
+      } catch (e) {
+        const field = e.code === 11000 ? duplicateField(e) : '';
+        if (field === 'sku' && attempt < 4) continue;
+        if (field === 'sku') return res.status(409).json({ message: 'SKU allocation conflicted with another save. Please confirm receipt again.' });
+        if (field === 'barcode') return res.status(409).json({ message: 'A barcode is already used by another piece' });
+        throw e;
       }
-      p.status = 'confirmed';
-      p.confirmedBy = req.user._id;
-      p.confirmedAt = new Date();
-      p.totalCost = total;
-      await p.save({ session });
-      return p;
-    });
+    }
     res.json(out);
   } catch (e) {
-    if (e.code === 11000) return res.status(409).json({ message: 'A barcode is already used by another piece' });
     next(e);
   }
 });

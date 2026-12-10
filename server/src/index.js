@@ -14,6 +14,7 @@ import itemRoutes from './routes/items.js';
 import rateRoutes from './routes/rates.js';
 import adjustmentRoutes from './routes/adjustments.js';
 import userRoutes from './routes/users.js';
+import branchRoutes from './routes/branches.js';
 import metaRoutes from './routes/meta.js';
 import productRoutes from './routes/products.js';
 
@@ -53,13 +54,20 @@ app.use(cors({ origin: process.env.CLIENT_URL, exposedHeaders: ['X-Total-Count']
 app.use(express.json({ limit: '1mb' }));
 app.use(morgan('dev'));
 
+const redactSecrets = (value) => {
+  if (Array.isArray(value)) return value.map(redactSecrets);
+  if (!value || typeof value !== 'object') return value;
+  return Object.fromEntries(Object.entries(value).map(([key, nested]) =>
+    (/password|secret|token/i.test(key) ? [key, '[redacted]'] : [key, redactSecrets(nested)])));
+};
+
 // Audit trail: every successful change AND every blocked attempt is recorded.
 app.use((req, res, next) => {
   res.on('finish', () => {
     if (!req.user) return;
     const denied = res.statusCode === 403;
     if ((req.method !== 'GET' && res.statusCode < 400) || denied) {
-      const { password, ...body } = req.body || {};
+      const body = redactSecrets(req.body || {});
       audit(req, denied ? 'access.denied' : `${req.method} ${req.baseUrl}${req.path}`, 'api', '', { status: res.statusCode, body });
     }
   });
@@ -92,6 +100,7 @@ app.use('/api/pricing', pricingRoutes);
 app.use('/api/rates', rateRoutes);
 app.use('/api/adjustments', adjustmentRoutes);
 app.use('/api/users', userRoutes);
+app.use('/api/branches', branchRoutes);
 app.use('/api', metaRoutes);
 
 app.use((err, _req, res, _next) => {

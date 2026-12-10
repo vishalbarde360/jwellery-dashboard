@@ -142,12 +142,12 @@ export default function InvoiceDetail() {
             <dl className="space-y-1">
               <div className="flex justify-between"><dt>Value</dt><dd>{money(inv.subtotal)}</dd></div>
               {inv.discount > 0 && <div className="flex justify-between"><dt>Discount</dt><dd>-{money(inv.discount)}</dd></div>}
-              {inv.igst > 0
+              {inv.gst > 0 && (inv.igst > 0
                 ? <div className="flex justify-between"><dt>IGST ({inv.gstPercent ?? 3}%)</dt><dd>{money(inv.igst)}</dd></div>
                 : <>
                     <div className="flex justify-between"><dt>CGST ({(inv.gstPercent ?? 3) / 2}%)</dt><dd>{money(inv.cgst ?? inv.gst / 2)}</dd></div>
                     <div className="flex justify-between"><dt>SGST ({(inv.gstPercent ?? 3) / 2}%)</dt><dd>{money(inv.sgst ?? inv.gst - inv.gst / 2)}</dd></div>
-                  </>}
+                  </>)}
               <div className="flex justify-between border-t border-paper-line pt-1 font-extrabold"><dt>Total</dt><dd>{money(inv.grandTotal)}</dd></div>
             </dl>
             <h3 className="mb-1 mt-4 font-bold">Payments</h3>

@@ -1,5 +1,6 @@
-// Six roles. Every limit is enforced on the SERVER (see middleware/auth.js `need`).
+// Built-in roles plus tenant-specific custom roles. Every limit is enforced on the SERVER.
 // Hiding a button in the UI is never security.
+import { currentTenant } from './tenantContext.js';
 
 export const ROLE_INFO = {
   owner: {
@@ -53,7 +54,18 @@ export const PERMISSIONS = {
 
 export const ROLES = Object.keys(PERMISSIONS);
 
+// These high-impact permissions stay restricted to built-in administrator roles.
+const RESTRICTED_CUSTOM_PERMISSIONS = new Set([
+  'users.manage', 'access.policy', 'settings.write', 'system.config',
+  'integrations.manage', 'logs.read', 'audit.read',
+]);
+export const CUSTOM_PERMISSION_CATALOG = [...new Set(Object.values(PERMISSIONS).flat())]
+  .filter((p) => p !== '*' && !RESTRICTED_CUSTOM_PERMISSIONS.has(p))
+  .sort();
+
 export const can = (role, perm) => {
   const list = PERMISSIONS[role] || [];
-  return list.includes('*') || list.includes(perm);
+  if (list.includes('*') || list.includes(perm)) return true;
+  const ctx = currentTenant();
+  return ctx?.customRoleKey === role && Array.isArray(ctx.customPermissions) && ctx.customPermissions.includes(perm);
 };

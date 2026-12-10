@@ -5,12 +5,14 @@ import Login from './pages/Login';
 import Dashboard from './pages/Dashboard';
 import Placeholder from './pages/Placeholder';
 import Users from './pages/Users';
+import Account from './pages/Account';
 import AuditLog from './pages/AuditLog';
 import Roles from './pages/Roles';
 import Scope from './pages/Scope';
 import Billing from './pages/Billing';
 import Inventory from './pages/Inventory';
 import Purchases from './pages/Purchases';
+import Suppliers from './pages/Suppliers';
 import Returns from './pages/Returns';
 import Settings from './pages/Settings';
 import Rates from './pages/Rates';
@@ -45,10 +47,12 @@ export default function App() {
         <Route path="/settings" element={<ProtectedRoute perm="settings.write"><Settings /></ProtectedRoute>} />
         <Route path="/system" element={<ProtectedRoute perm="system.config"><System /></ProtectedRoute>} />
         <Route path="/purchases" element={<Purchases />} />
+        <Route path="/suppliers" element={<ProtectedRoute any={['purchases.draft', 'purchases.read']}><Suppliers /></ProtectedRoute>} />
         <Route path="/returns" element={<Returns />} />
         <Route path="/users" element={<ProtectedRoute perm="users.manage"><Users /></ProtectedRoute>} />
+        <Route path="/account" element={<Account />} />
         <Route path="/audit" element={<ProtectedRoute perm="audit.read"><AuditLog /></ProtectedRoute>} />
-        <Route path="/roles" element={<Roles />} />
+        <Route path="/roles" element={<ProtectedRoute perm="access.policy"><Roles /></ProtectedRoute>} />
         <Route path="/scope" element={<Scope />} />
       </Route>
     </Routes>

@@ -10,36 +10,15 @@ import { can } from '../config/permissions.js';
 import { CATEGORIES, validateAttrs } from '../config/categories.js';
 import { runInTransaction } from '../utils/tx.js';
 import { HttpError } from '../utils/errors.js';
+import { duplicateField, nextSku } from '../utils/sku.js';
 
 const router = Router();
 router.use(protect);
 
-// ---- SKU: <category>-<type>-<running number>, e.g. GLD-RING-001, SLV-PAYA-004, ART-NECK-002 ----
-const CAT_CODE = { gold: 'GLD', silver: 'SLV', special_design: 'ART' };
-const typeCode = (key) => {
-  const w = String(key || '').split('_').filter(Boolean);
-  return (w.length > 1 ? w.map((x) => x[0]).join('') : (w[0] || 'GEN').slice(0, 4)).toUpperCase();
-};
-// Looks at ALL products (also inactive ones) and all pieces, so a number that is already used is never handed out again.
-async function nextSku(collection, type, session) {
-  const prefix = `${CAT_CODE[collection] || 'GEN'}-${typeCode(type)}-`;
-  const rx = new RegExp(`^${escapeRegex(prefix)}(\\d+)$`, 'i');
-  const [ps, is] = await Promise.all([
-    Product.find({ sku: rx }).select('sku').session(session).lean(),
-    Item.find({ sku: rx }).select('sku').session(session).lean(),
-  ]);
-  const max = [...ps, ...is].reduce((m, r) => Math.max(m, parseInt(String(r.sku).match(rx)[1], 10) || 0), 0);
-  return `${prefix}${String(max + 1).padStart(3, '0')}`;
-}
-
 // Tells exactly WHICH field is duplicated, so the message is not a guess.
-function dupField(e) {
-  const keys = Object.keys(e.keyValue || e.keyPattern || {});
-  const field = keys[0] || (/index:\s*([A-Za-z0-9]+?)_/.exec(e.message || '') || [])[1] || '';
-  return { field, value: e.keyValue?.[field] };
-}
 function dupMessage(e) {
-  const { field, value } = dupField(e);
+  const field = duplicateField(e);
+  const value = e.keyValue?.[field];
   if (field === 'barcode') return `Barcode ${value ?? ''} is already used by another piece`.replace('  ', ' ');
   if (field === 'sku') return `SKU ${value ?? ''} is already used`.replace('  ', ' ');
   return `Duplicate value${field ? ` for ${field}` : ''}${value ? `: ${value}` : ''}`;
@@ -147,7 +126,7 @@ router.post('/register', need('products.write'), async (req, res, next) => {
     for (let attempt = 0; ; attempt++) {
       try { out = await save(); break; } catch (e) {
         // Only a clash on an auto-made SKU is worth another try. A barcode clash needs a different barcode.
-        const retry = e.code === 11000 && !productId && !String(p.sku || '').trim() && dupField(e).field === 'sku' && attempt < 4;
+        const retry = e.code === 11000 && !productId && !String(p.sku || '').trim() && duplicateField(e) === 'sku' && attempt < 4;
         if (!retry) throw e;
       }
     }

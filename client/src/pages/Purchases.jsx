@@ -3,6 +3,7 @@ import api, { errMsg } from '../api';
 import { useAuth } from '../context/AuthContext';
 import { money } from '../status';
 import { Notice, Table } from '../components/Bits';
+import { productTypesForMetal } from '../productTypes';
 
 // Must match the server: routes/purchases.js and models/Purchase.js
 const METALS = [['gold', 'Gold'], ['silver', 'Silver'], ['artificial', 'Artificial']];
@@ -13,8 +14,8 @@ const PURITY_OPTS = {
 const DEFAULT_PURITY = { gold: '22K', silver: '925', artificial: '' };
 const MAX_QTY = 500;
 
-const blankLine = () => ({ metal: 'gold', name: '', purity: DEFAULT_PURITY.gold, grossWeight: '', stoneWeight: '', costPrice: '', sellingPrice: '', quantity: '1' });
-const blankSup = { name: '', phone: '', address: '' };
+const blankLine = () => ({ metal: 'gold', category: 'ring', name: '', purity: DEFAULT_PURITY.gold, grossWeight: '', stoneWeight: '', costPrice: '', sellingPrice: '', quantity: '1' });
+const blankSup = { name: '', phone: '', gstin: '', address: '' };
 // Local date (not UTC), so the date is right in India before 5:30 am too.
 const today = () => { const d = new Date(); return new Date(d.getTime() - d.getTimezoneOffset() * 60000).toISOString().slice(0, 10); };
 const supPhone = (s) => s?.phone || s?.contact || s?.mobile || '';
@@ -74,7 +75,7 @@ export default function Purchases() {
     if (phone.length !== 10) return setMsg({ type: 'err', text: 'Contact number must be 10 digits.' });
     if (!address) return setMsg({ type: 'err', text: 'Enter the supplier address.' });
     try {
-      const r = await api.post('/suppliers', { name, phone, address });
+      const r = await api.post('/suppliers', { name, phone, gstin: newSup.gstin.trim().toUpperCase(), address });
       setSuppliers([...suppliers, r.data].sort((a, b) => a.name.localeCompare(b.name)));
       setSupplierId(r.data._id); setNewSup(null); setSupQ('');
       setMsg({ type: 'ok', text: `Supplier ${r.data.name} added and selected.` });
@@ -85,7 +86,10 @@ export default function Purchases() {
   const setLine = (i, k, v) => setLines((cur) => cur.map((l, j) => {
     if (j !== i) return l;
     const next = { ...l, [k]: v };
-    if (k === 'metal') next.purity = DEFAULT_PURITY[v] || '';
+    if (k === 'metal') {
+      next.purity = DEFAULT_PURITY[v] || '';
+      next.category = v === 'artificial' ? '' : productTypesForMetal(v)[0]?.key || 'other';
+    }
     return next;
   }));
   const removeLine = (i) => setLines((cur) => (cur.length > 1 ? cur.filter((_, j) => j !== i) : cur));
@@ -95,6 +99,7 @@ export default function Purchases() {
       const at = `Piece ${i + 1}`;
       const gross = Number(l.grossWeight); const stone = Number(l.stoneWeight) || 0; const q = Number(l.quantity);
       if (!l.name.trim()) return `${at}: enter the product name.`;
+      if (l.metal !== 'artificial' && !l.category) return `${at}: choose the product type.`;
       if (l.metal !== 'artificial' && !l.purity) return `${at}: choose the purity.`;
       if (!(gross > 0)) return `${at}: enter the gross weight.`;
       if (stone < 0 || stone >= gross) return `${at}: stone weight must be less than the gross weight.`;
@@ -115,6 +120,7 @@ export default function Purchases() {
     try {
       const body = lines.map((l) => ({
         metal: l.metal,
+        ...(l.metal !== 'artificial' ? { category: l.category } : {}),
         name: l.name.trim(),
         purity: l.metal === 'artificial' ? '' : l.purity,
         grossWeight: Number(l.grossWeight),
@@ -173,7 +179,7 @@ export default function Purchases() {
     }
     setBusy(true);
     try {
-      await api.post(`/purchases/${checking._id}/confirm`, {
+      const { data } = await api.post(`/purchases/${checking._id}/confirm`, {
         pieces: pieces.map((x) => ({
           lineId: x.lineId,
           barcode: x.barcode.trim(),
@@ -184,7 +190,9 @@ export default function Purchases() {
         })),
       });
       setChecking(null); setPieces([]);
-      setMsg({ type: 'ok', text: `Receipt confirmed. ${pieces.length} piece(s) added to stock.` }); load();
+      const assignedSkus = [...new Set((data.lines || []).map((line) => line.sku).filter(Boolean))];
+      const skuNote = assignedSkus.length ? ` Assigned SKU${assignedSkus.length === 1 ? '' : 's'}: ${assignedSkus.slice(0, 6).join(', ')}${assignedSkus.length > 6 ? ', …' : ''}.` : '';
+      setMsg({ type: 'ok', text: `Receipt confirmed. ${pieces.length} piece(s) added to stock.${skuNote}` }); load();
     } catch (x) { setMsg({ type: 'err', text: `Not confirmed. ${errMsg(x)}. No stock was added.` }); }
     finally { setBusy(false); }
   };
@@ -200,6 +208,7 @@ export default function Purchases() {
           <p className="text-sm text-slate-600">
             Weigh each piece, give it its own barcode, then confirm. All {pieces.length} piece(s) enter stock together. Net weight = gross weight − stone weight (worked out automatically).
           </p>
+          <p className="rounded-lg border border-gold/25 bg-gold-soft/40 px-3 py-2 text-xs font-medium text-gold-deep">Gold and silver SKUs are reused or assigned when the receipt is confirmed. Artificial purchase items do not get an SKU.</p>
           {pieces.map((x, i) => (
             <div key={x.key} className="grid gap-2 border-b border-paper-line pb-3 md:grid-cols-6 md:items-end">
               <div className="font-semibold md:pb-2">{x.label}</div>
@@ -239,6 +248,8 @@ export default function Purchases() {
                     <input id="sn" required className="input" value={newSup.name} onChange={(e) => setNewSup({ ...newSup, name: e.target.value })} /></div>
                   <div><label className="label" htmlFor="sc">Contact number</label>
                     <input id="sc" required className="input" inputMode="tel" maxLength={10} placeholder="10-digit mobile number" value={newSup.phone} onChange={(e) => setNewSup({ ...newSup, phone: e.target.value.replace(/\D/g, '') })} /></div>
+                  <div><label className="label" htmlFor="sgst">GSTIN (optional)</label>
+                    <input id="sgst" maxLength={15} className="input uppercase" value={newSup.gstin} onChange={(e) => setNewSup({ ...newSup, gstin: e.target.value.toUpperCase() })} /></div>
                   <div className="md:col-span-2"><label className="label" htmlFor="sa">Address</label>
                     <textarea id="sa" required rows={2} className="input" placeholder="Shop / building, street, city, PIN code" value={newSup.address} onChange={(e) => setNewSup({ ...newSup, address: e.target.value })} /></div>
                 </div>
@@ -290,13 +301,17 @@ export default function Purchases() {
                     <span className="text-sm font-bold text-ink">Piece {i + 1}</span>
                     {lines.length > 1 && <button type="button" className="text-xs font-semibold text-ruby underline" onClick={() => removeLine(i)}>Remove</button>}
                   </div>
-                  <div className="grid gap-2 md:grid-cols-4">
+                  <div className="grid gap-2 md:grid-cols-5">
                     <div><label className="label">Metal</label>
                       <select className="input" value={l.metal} onChange={(e) => setLine(i, 'metal', e.target.value)}>
                         {METALS.map(([k, t]) => <option key={k} value={k}>{t}</option>)}
                       </select></div>
-                    <div className={artificial ? 'md:col-span-3' : 'md:col-span-2'}><label className="label">Product name</label>
+                    <div className={artificial ? 'md:col-span-4' : 'md:col-span-2'}><label className="label">Product name</label>
                       <input required className="input" list="product-names" placeholder="e.g. Ladies ring" value={l.name} onChange={(e) => setLine(i, 'name', e.target.value)} /></div>
+                    {l.metal !== 'artificial' && <div><label className="label">Product type</label>
+                      <select required className="input" value={l.category} onChange={(e) => setLine(i, 'category', e.target.value)}>
+                        {productTypesForMetal(l.metal).map((type) => <option key={type.key} value={type.key}>{type.label}</option>)}
+                      </select></div>}
                     {!artificial && <div><label className="label">Purity</label>
                       <select required className="input" value={l.purity} onChange={(e) => setLine(i, 'purity', e.target.value)}>
                             {(PURITY_OPTS[l.metal] || []).map(([v, t]) => <option key={v} value={v}>{t}</option>)}

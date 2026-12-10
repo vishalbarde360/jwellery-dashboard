@@ -20,6 +20,14 @@ npm run dev:client    # http://localhost:5173
 
 Second shop for the isolation test: `rival / rival1234`.
 
+## Fresh production database
+
+1. Create a MongoDB Atlas database user with access to the new app database. Allow the backend host (and the temporary machine running bootstrap) in Atlas Network Access.
+2. Set the backend environment from `server/.env.example`, including a replica-set/Atlas `MONGO_URI`, `NODE_ENV=production`, `CLIENT_URL`, and a private `JWT_SECRET` of at least 32 characters. Set `VITE_API_URL` in the client build environment to the deployed backend URL ending in `/api`.
+3. From the project root, run `npm run bootstrap:production`. It prompts for shop/branch/owner details and a hidden owner password, confirms the target database by name, and creates the tenant, main branch, owner and shop settings in one transaction.
+
+The bootstrap refuses a database containing any documents and never deletes data. Do not run `npm run seed` in production: it clears collections and inserts demo accounts/data. After bootstrap, sign in as the owner and set the current gold/silver rates in Daily Rates; the bootstrap deliberately does not guess prices or add demo stock.
+
 ## Key ideas (from the spec)
 
 - **Tenant**: one retailer. `server/src/config/mongooseSetup.js` scopes every query to the signed-in user's tenant.

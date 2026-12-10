@@ -6,6 +6,7 @@
     "dev": "nodemon src/index.js",
     "start": "node src/index.js",
     "seed": "node src/seed.js",
+    "bootstrap:production": "node scripts/bootstrap-production.js",
     "backup": "node scripts/backup.js",
     "restore:test": "node scripts/restore-test.js",
     "restore": "node scripts/restore.js",
