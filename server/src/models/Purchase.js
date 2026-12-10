@@ -27,6 +27,7 @@ const line = new mongoose.Schema({
   stoneWeight: { type: Number, default: 0, min: 0 },
   stoneValue: { type: Number, default: 0, min: 0 }, // no longer typed in the form; kept so old data stays readable
   costPrice: { type: Number, default: 0, min: 0 }, // per piece
+  sellingPrice: { type: Number, min: 0 }, // per-piece selling price for artificial jewellery, before GST
   quantity: { type: Number, default: 1, min: 1, validate: { validator: Number.isInteger, message: 'Quantity must be a whole number' } },
   pieces: [piece], // filled when the goods are checked and received
   barcode: String, // legacy: old purchases had one piece per line
@@ -60,6 +61,7 @@ s.pre('validate', function checkNew(next) {
     if (!l.metal) this.invalidate(`${at}.metal`, 'Choose gold, silver or artificial');
     if (!l.name) this.invalidate(`${at}.name`, 'Enter the product name');
     if (l.metal && l.metal !== 'artificial' && !l.purity) this.invalidate(`${at}.purity`, 'Choose the purity');
+    if (l.metal === 'artificial' && !(Number.isFinite(l.sellingPrice) && l.sellingPrice > 0)) this.invalidate(`${at}.sellingPrice`, 'Enter an artificial jewellery selling price above 0');
     if (l.netWeight === undefined || l.netWeight === null) this.invalidate(`${at}.netWeight`, 'Enter the net weight');
     else if (l.netWeight > l.grossWeight) this.invalidate(`${at}.netWeight`, 'Net weight cannot be more than the actual weight');
   });

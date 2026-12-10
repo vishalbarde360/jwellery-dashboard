@@ -77,8 +77,10 @@ router.post('/', need('purchases.draft'), async (req, res) => {
     if (!Number.isInteger(quantity) || quantity < 1 || quantity > MAX_QTY) throw new HttpError(400, `${at}: quantity must be a whole number from 1 to ${MAX_QTY}`);
     const costPrice = num(l.costPrice, 0);
     if (!(costPrice >= 0)) throw new HttpError(400, `${at}: enter the cost`);
+    const sellingPrice = metal === 'artificial' ? Number(l.sellingPrice) : undefined;
+    if (metal === 'artificial' && !(Number.isFinite(sellingPrice) && sellingPrice > 0)) throw new HttpError(400, `${at}: enter a selling price above 0`);
 
-    return { metal, name, purity, grossWeight: gross, netWeight: net, stoneWeight: stone, costPrice, quantity };
+    return { metal, name, purity, grossWeight: gross, netWeight: net, stoneWeight: stone, costPrice, sellingPrice, quantity };
   });
 
   const purchaseNo = await nextNumber('purchase', 'PUR');
@@ -124,6 +126,7 @@ router.post('/:id/confirm', need('stock.receive'), async (req, res, next) => {
       for (const line of p.lines) {
         const mine = byLine.get(String(line._id)) || [];
         if (mine.length !== qtyOf(line)) throw new HttpError(400, `${line.name} needs ${qtyOf(line)} checked piece(s), got ${mine.length}`);
+        if (line.metal === 'artificial' && !(Number.isFinite(line.sellingPrice) && line.sellingPrice > 0)) throw new HttpError(400, `${line.name}: this artificial jewellery purchase has no valid selling price`);
 
         // Old drafts point to a product. New lines are matched by metal + name + purity, and created the first time.
         let product = line.product ? await Product.findById(line.product).session(session).lean() : null;
@@ -155,7 +158,8 @@ router.post('/:id/confirm', need('stock.receive'), async (req, res, next) => {
               metal: product.metal, purity: product.purity, hsn: product.hsn,
               grossWeight: gross, stoneWeight: stone, netWeight: net,
               stoneValue: num(x.stoneValue, Number(line.stoneValue)) || 0, costPrice: cost,
-              priceMethod: product.defaultPriceMethod || 'weight',
+              ...(line.metal === 'artificial' ? { sellingPrice: line.sellingPrice, fixedPrice: line.sellingPrice } : {}),
+              priceMethod: line.metal === 'artificial' ? 'fixed' : product.defaultPriceMethod || 'weight',
               wastagePercent: product.defaultWastagePercent, makingType: product.defaultMakingType, makingValue: product.defaultMakingValue,
               branch: req.user.branch, status: 'available',
             }],

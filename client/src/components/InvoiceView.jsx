@@ -149,7 +149,6 @@ function A4Invoice({ invoice, shop, logo, tz, copy, detailed, returns }) {
   const backOf = returnedMap(returns);
   const notes = changeNotes(invoice, returns);
   const cust = invoice.customer || {};
-  const showPan = !detailed; // the public bill link never shows the PAN
   const gstPct = Number(invoice.gstPercent ?? 3);
   const subtotal = Number(invoice.subtotal || 0);
   const discount = Number(invoice.discount || 0);
@@ -285,11 +284,12 @@ function A4Invoice({ invoice, shop, logo, tz, copy, detailed, returns }) {
         <div className="flex justify-between px-2 py-1.5" style={{ borderBottom: B, background: '#fdf8ee' }}>
           <div className="space-y-px">
             {info('Name', <b>{(cust.name || 'Walk-in customer').toUpperCase()}</b>)}
-            {info('Address', (cust.address || '').toUpperCase())}
+            {info('Address', (cust.address || 'N/A').toUpperCase())}
+            {info('Date of Birth', cust.dob ? fmtDate(cust.dob, 'UTC') : 'N/A')}
             <div className="h-2" />
-            {info('Mobile No', cust.phone)}
-            {showPan ? info('PAN No.', cust.pan) : null}
-            {info('GST No', cust.gstin || 'NA')}
+            {info('Mobile No', cust.phone || 'N/A')}
+            {info('PAN No.', cust.pan || 'N/A')}
+            {info('GST No', cust.gstin || 'N/A')}
           </div>
           <div className="w-[270px] space-y-px">
             <div className="mb-1 ml-12 inline-block rounded-full px-3 py-0.5 text-[11px] font-bold tracking-[0.15em]" style={{ background: BROWN, color: GOLD_TEXT }}>TAX INVOICE</div>
@@ -365,6 +365,7 @@ function A4Invoice({ invoice, shop, logo, tz, copy, detailed, returns }) {
             <span>Customer Signature</span>
             <span className="font-bold" style={{ color: '#5a3309' }}>For M/S {name}</span>
           </div>
+          {artificialOnly && <div className="mt-2 text-center text-[9px] font-bold" style={{ color: '#5a3309' }}>Artificial jewellery products can be exchanged only once.</div>}
         </div>
         <div className="py-1 text-center text-[10px] font-semibold tracking-wider"
           style={{ background: `linear-gradient(90deg, ${BROWN}, #6b4423, ${BROWN})`, color: GOLD_TEXT }}>
@@ -378,10 +379,10 @@ function A4Invoice({ invoice, shop, logo, tz, copy, detailed, returns }) {
 /* ───────────────────────── Thermal 80 mm (unchanged layout) ───────────────────────── */
 function ThermalInvoice({ invoice, shop, logo, tz, copy, detailed, returns }) {
   const lines = invoice.lines || [];
+  const artificialOnly = lines.length > 0 && lines.every((l) => l.artificial || l.metal === 'artificial');
   const backOf = returnedMap(returns);
   const notes = changeNotes(invoice, returns);
   const cust = invoice.customer || {};
-  const showPan = !detailed;
   const pay = (invoice.payments || []).map((p) => `${p.mode === 'bank' ? 'BANK' : p.mode.toUpperCase()}${p.mode === 'exchange' && p.ref ? ` (${p.ref})` : ''} ${money(p.amount)}`).join(', ');
   const taxable = Number(invoice.subtotal || 0) - Number(invoice.discount || 0);
   const roundOff = Math.round((Number(invoice.grandTotal || 0) - (taxable + Number(invoice.gst || 0))) * 100) / 100;
@@ -397,13 +398,14 @@ function ThermalInvoice({ invoice, shop, logo, tz, copy, detailed, returns }) {
         <div className="mt-2 font-bold">Tax invoice {invoice.invoiceNo}</div>
         <div className="text-slate-500">{invoice.createdAt ? fmtDateTime(invoice.createdAt, tz) : ''}</div>
       </div>
-      {(cust.name || cust.phone) && (
-        <div className="py-2 text-slate-600">
-          <div>Customer: {cust.name} {cust.phone}</div>
-          {cust.gstin && <div>GSTIN {cust.gstin}</div>}
-          {showPan && cust.pan && <div>PAN {cust.pan}</div>}
-        </div>
-      )}
+      <div className="py-2 text-slate-600">
+        <div>Customer: {cust.name || 'Walk-in customer'}</div>
+        <div>Phone: {cust.phone || 'N/A'}</div>
+        <div>Address: {cust.address || 'N/A'}</div>
+        <div>Date of birth: {cust.dob ? fmtDate(cust.dob, 'UTC') : 'N/A'}</div>
+        <div>PAN: {cust.pan || 'N/A'}</div>
+        <div>GSTIN: {cust.gstin || 'N/A'}</div>
+      </div>
       <div className="divide-y divide-paper-line">
         {lines.map((l) => (
           <div key={l.barcode} className="py-1.5">
@@ -428,12 +430,13 @@ function ThermalInvoice({ invoice, shop, logo, tz, copy, detailed, returns }) {
       <div className="mt-3 text-slate-600">Paid by: {pay}</div>
       {invoice.remark && <div className="mt-1 whitespace-pre-line"><b>Remark:</b> {invoice.remark}</div>}
       {notes.map((n) => <div key={n} className="mt-1 font-semibold text-red-700">{n}</div>)}
+      {artificialOnly && <div className="mt-2 font-semibold">Artificial jewellery products can be exchanged only once.</div>}
     </>
   );
 }
 
 // Invoice and print. A4 or thermal (80 mm). Uses the shop details frozen on the bill, so old bills never change.
-// detailed = the customer's bill link. PAN is never shown there.
+// Customer details are carried through to both the printed invoice and the customer's bill link.
 export default function InvoiceView({ invoice, format = 'a4', copy = false, detailed = false, returns }) {
   // The customer's bill link has no login, so settings can be empty there. Fall back safely.
   const auth = useAuth();

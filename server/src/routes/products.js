@@ -93,24 +93,30 @@ router.post('/register', need('products.write'), async (req, res, next) => {
       } else {
         if (!String(p.name || '').trim()) throw new HttpError(400, 'Give the product a name');
         if (!String(p.category || '').trim()) throw new HttpError(400, 'Choose a type');
-        if (!p.metal || !String(p.purity || '').trim()) throw new HttpError(400, 'Choose the metal and purity');
-        const collection = p.collection || (p.metal === 'silver' ? 'silver' : 'gold');
+        const collection = p.collection || (p.metal === 'silver' ? 'silver' : p.metal === 'artificial' ? 'special_design' : 'gold');
+        const artificial = collection === 'special_design' || p.metal === 'artificial' || /^ART-/i.test(String(p.sku || ''));
+        const metal = artificial ? 'artificial' : p.metal;
+        if (!metal || (!artificial && !String(p.purity || '').trim())) throw new HttpError(400, 'Choose the metal and purity');
         const sku = String(p.sku || '').trim() || await nextSku(collection, p.category, session);
         const [created] = await Product.create([{
           name: p.name, sku, category: p.category, subType: p.subType || undefined, collection,
-          metal: p.metal, purity: String(p.purity).trim(),
-          defaultPriceMethod: p.defaultPriceMethod, defaultWastagePercent: p.defaultWastagePercent,
+          metal, purity: artificial ? '' : String(p.purity).trim(), hsn: artificial ? '7117' : p.hsn,
+          defaultPriceMethod: artificial ? 'fixed' : p.defaultPriceMethod, defaultWastagePercent: p.defaultWastagePercent,
           defaultMakingType: p.defaultMakingType, defaultMakingValue: p.defaultMakingValue,
         }], { session });
         product = created.toObject();
       }
 
-      const artificial = product.metal === 'artificial' || /^ART-/i.test(String(product.sku || ''));
+      const artificial = product.metal === 'artificial' || product.collection === 'special_design' || /^ART-/i.test(String(product.sku || ''));
       let made = [];
       if (list.length) {
         const barcodes = list.map((x) => String(x.barcode || '').trim());
         if (barcodes.some((b) => !b)) throw new HttpError(400, 'Give every piece a barcode');
         if (new Set(barcodes).size !== barcodes.length) throw new HttpError(400, 'Two pieces have the same barcode. Every piece needs its own barcode');
+        if (artificial && list.some((pc) => {
+          const price = Number(pc.sellingPrice ?? pc.fixedPrice);
+          return !Number.isFinite(price) || price <= 0;
+        })) throw new HttpError(400, 'A positive selling price is required for artificial jewellery');
         const docs = list.map((pc, idx) => {
           const gross = Number(pc.grossWeight) || 0;
           const stone = Number(pc.stoneWeight) || 0;
@@ -120,10 +126,11 @@ router.post('/register', need('products.write'), async (req, res, next) => {
           const attrs = product.category && CATEGORIES[product.category] ? validateAttrs(product.category, pc.attrs) : {};
           return {
             product: product._id, barcode: barcodes[idx], name: pc.name || product.name, sku: pc.sku || product.sku || undefined,
-            category: product.category, attrs, metal: product.metal, purity: product.purity, hsn: product.hsn,
+            category: product.category, attrs, metal: artificial ? 'artificial' : product.metal, purity: artificial ? '' : product.purity, hsn: artificial ? '7117' : product.hsn,
             grossWeight: gross, stoneWeight: stone, netWeight: gross - stone, stoneValue: Number(pc.stoneValue) || 0,
             costPrice: can(req.user.role, 'cost.read') ? Number(pc.costPrice) || 0 : 0,
-            priceMethod: pc.priceMethod ?? product.defaultPriceMethod, fixedPrice: Number(pc.fixedPrice) || 0,
+            ...(artificial ? { sellingPrice: Number(pc.sellingPrice ?? pc.fixedPrice) || 0 } : {}),
+            priceMethod: artificial ? 'fixed' : pc.priceMethod ?? product.defaultPriceMethod, fixedPrice: Number(pc.fixedPrice) || 0,
             wastagePercent: pc.wastagePercent ?? product.defaultWastagePercent,
             makingType: pc.makingType ?? product.defaultMakingType, makingValue: pc.makingValue ?? product.defaultMakingValue,
             branch: req.user.branch, status: 'available',

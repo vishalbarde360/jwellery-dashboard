@@ -7,6 +7,7 @@ const s = new mongoose.Schema(
     name: { type: String, required: true, trim: true },
     sku: { type: String, trim: true, uppercase: true },
     category: String,
+    collection: { type: String, trim: true },
     metal: { type: String, enum: ['gold', 'silver', 'diamond', 'other', 'artificial'], required: true },
     // Artificial jewellery has no purity, so it may be empty only for that metal.
     purity: { type: String, required: function purityNeeded() { return this.metal !== 'artificial'; }, default: '' },

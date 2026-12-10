@@ -10,7 +10,7 @@ const PURITY_OPTS = {
   gold: [['24K', '24K'], ['22K', '22K'], ['20K', '20K'], ['18K', '18K'], ['14K', '14K']],
   silver: [['60', 'S 60 Stamp'], ['70', 'S 70 Stamp'], ['91', 'S 91 Stamp'], ['925', 'S 92.5 Sterling Silver'], ['999', 'S 99.99 Silver']],
 };
-const DEFAULT_PURITY = { gold: '22K', silver: '925' };
+const DEFAULT_PURITY = { gold: '22K', silver: '925', artificial: '' };
 const METHODS = [['weight', 'Net weight x rate + making'], ['gross_weight', 'Gross weight x rate + making'], ['fixed', 'Fixed price']];
 
 // Category buttons (fixed list, no backend dependency)
@@ -68,8 +68,9 @@ const makeSku = (list, category, type) => {
   return `${prefix}${String(max + 1).padStart(3, '0')}`;
 };
 const typesFor = (category, metal) => (category === 'silver' || (category === 'special_design' && metal === 'silver') ? SILVER_TYPES : GOLD_TYPES);
-// Metal is decided by category. Artificial Design has no metal / purity field (gold defaults are used in the background).
-const METAL_BY_CATEGORY = { gold: 'gold', silver: 'silver' };
+// Metal is decided by category. Artificial Design is stored as artificial with no purity.
+const METAL_BY_CATEGORY = { gold: 'gold', silver: 'silver', special_design: 'artificial' };
+const isArtificialProduct = (p) => p?.metal === 'artificial' || p?.collection === 'special_design' || /^ART-/i.test(String(p?.sku || ''));
 const r3 = (n) => Math.round(n * 1000) / 1000;
 
 const blank = { category: 'gold', type: 'ring', subType: '', productId: '', name: '', sku: '', metal: 'gold', purity: '22K', defaultPriceMethod: 'weight', defaultMakingType: 'percent', defaultMakingValue: '' };
@@ -100,29 +101,31 @@ export default function RegisterProduct() {
   // Existing product keeps its own SKU; a new product gets the next running number.
   const nextSku = locked ? f.sku : makeSku(products, f.category, f.type);
   // Existing products shown for the selected category only
-  const visible = products.filter((p) => (f.category === 'special_design' ? p.collection === 'special_design' : p.metal === f.category && p.collection !== 'special_design'));
-  const prodOpt = (p) => <option key={p._id} value={p._id}>{p.name}{p.sku ? ` (${p.sku})` : ''}{p.purity && p.collection !== 'special_design' ? ` - ${p.purity}` : ''}</option>;
+  const visible = products.filter((p) => (f.category === 'special_design' ? isArtificialProduct(p) : p.metal === f.category && !isArtificialProduct(p)));
+  const prodOpt = (p) => <option key={p._id} value={p._id}>{p.name}{p.sku ? ` (${p.sku})` : ''}{p.purity && !isArtificialProduct(p) ? ` - ${p.purity}` : ''}</option>;
 
   const chooseCategory = (key) => { const m = METAL_BY_CATEGORY[key] || 'gold'; setF({ ...blank, category: key, metal: m, purity: DEFAULT_PURITY[m], type: typesFor(key, m)[0].key, defaultPriceMethod: key === 'special_design' ? 'fixed' : 'weight' }); setPiece({ ...piece, attrs: {} }); };
   const chooseProduct = (id) => {
     const p = products.find((x) => x._id === id);
+    const artificialProduct = p && isArtificialProduct(p);
+    const collection = p ? (artificialProduct ? 'special_design' : p.collection || (p.metal === 'silver' ? 'silver' : 'gold')) : f.category;
     setF(p
       ? {
         ...f,
         productId: id,
         type: p.category,
         subType: p.subType || '',
-        category: p.collection || (p.metal === 'silver' ? 'silver' : 'gold'),
+        category: collection,
         name: p.name,
         // old products without a SKU still show one (preview only; the saved product is not changed)
-        sku: p.sku || makeSku(products, p.collection || (p.metal === 'silver' ? 'silver' : 'gold'), p.category),
-        metal: p.metal,
-        purity: p.purity,
-        defaultPriceMethod: p.defaultPriceMethod || 'weight',
+        sku: p.sku || makeSku(products, collection, p.category),
+        metal: artificialProduct ? 'artificial' : p.metal,
+        purity: artificialProduct ? '' : p.purity,
+        defaultPriceMethod: artificialProduct ? 'fixed' : p.defaultPriceMethod || 'weight',
         defaultMakingType: p.defaultMakingType,
         defaultMakingValue: p.defaultMakingValue ?? '',
       }
-      : { ...blank, defaultPriceMethod: f.category === 'special_design' ? 'fixed' : 'weight', category: f.category, metal: f.metal === 'silver' ? 'silver' : 'gold', purity: DEFAULT_PURITY[f.metal === 'silver' ? 'silver' : 'gold'], type: typesFor(f.category, f.metal)[0].key });
+      : { ...blank, defaultPriceMethod: f.category === 'special_design' ? 'fixed' : 'weight', category: f.category, metal: METAL_BY_CATEGORY[f.category] || 'gold', purity: DEFAULT_PURITY[METAL_BY_CATEGORY[f.category] || 'gold'], type: typesFor(f.category, METAL_BY_CATEGORY[f.category] || 'gold')[0].key });
   };
 
   // Net weight is typed in. Stone weight is optional. Gross = net + stone, so the server still gets gross, stone and works out the same net.
@@ -147,8 +150,13 @@ export default function RegisterProduct() {
 
   const submit = async (e) => {
     e.preventDefault();
-    setSaving(true); setMsg(null);
     const num = (v) => (v === '' ? 0 : Number(v));
+    setMsg(null);
+    const artificialPrice = num(piece.fixedPrice);
+    if (withPiece && artificial && (!Number.isFinite(artificialPrice) || artificialPrice <= 0)) {
+      return setMsg({ type: 'err', text: 'A positive selling price is required for artificial jewellery.' });
+    }
+    setSaving(true);
     try {
       // Many identical pieces at once: one barcode is generated for each piece, the rest of the details are the same.
       const qty = withPiece ? Math.min(Math.max(parseInt(piece.quantity, 10) || 1, 1), 500) : 0;
@@ -177,7 +185,7 @@ export default function RegisterProduct() {
       setLabels(made.map((it) => ({
         barcode: it.barcode,
         name: artificial ? f.name : (piece.name || f.name),
-        purity: artificial ? '' : f.purity,
+        purity: artificial ? 'Artificial' : f.purity,
         netWeight: net.toFixed(3),
         sku: data.product.sku || nextSku,
         category: f.type,
@@ -226,7 +234,9 @@ export default function RegisterProduct() {
           <div className="md:col-span-2">{fld('SKU (auto)', 'psku', <input id="psku" readOnly className="input bg-slate-50" value={nextSku} />)}</div>
           {fld('Type', 'pt', <select id="pt" disabled={locked} className="input" value={f.type} onChange={(e) => { setF({ ...f, type: e.target.value, subType: '' }); setPiece({ ...piece, attrs: {} }); }}>{typeList.map((t) => <option key={t.key} value={t.key}>{t.label}</option>)}</select>)}
           {subs.length > 0 && fld('Sub type', 'pst', <select id="pst" disabled={locked} className="input" value={f.subType} onChange={(e) => setF({ ...f, subType: e.target.value })}><option value="">Choose</option>{subs.map((x) => <option key={x} value={x}>{x}</option>)}</select>)}
-          {!artificial && fld('Purity', 'pu', <select id="pu" required disabled={locked} className="input" value={f.purity} onChange={(e) => setF({ ...f, purity: e.target.value })}>{purityOpts.map(([v, l]) => <option key={v} value={v}>{l}</option>)}</select>)}
+          {artificial
+            ? fld('Purity', 'pu', <input id="pu" readOnly tabIndex={-1} className="input bg-slate-50" value="Artificial" />)
+            : fld('Purity', 'pu', <select id="pu" required disabled={locked} className="input" value={f.purity} onChange={(e) => setF({ ...f, purity: e.target.value })}>{purityOpts.map(([v, l]) => <option key={v} value={v}>{l}</option>)}</select>)}
           {withPiece && !artificial && fld('Net weight (g)', 'nw', <input id="nw" required type="number" step="0.001" className="input" value={piece.netWeight} onChange={(e) => setPiece({ ...piece, netWeight: e.target.value })} />)}
           <div className="md:col-span-2">{fld('Price method', 'pq', <select id="pq" disabled={locked || artificial} className="input" value={f.defaultPriceMethod} onChange={(e) => setF({ ...f, defaultPriceMethod: e.target.value })}>{methods.map(([k, l]) => <option key={k} value={k}>{l}</option>)}</select>)}</div>
           {f.defaultPriceMethod !== 'fixed' && fld('Making charge', 'pk', <div className="flex gap-1"><select aria-label="Making type" disabled={locked} className="input !w-28" value={f.defaultMakingType} onChange={(e) => setF({ ...f, defaultMakingType: e.target.value })}><option value="percent">percent</option><option value="per_gram">per gram</option><option value="fixed">fixed ₹</option></select><input id="pk" type="number" step="0.01" disabled={locked} className="input" value={f.defaultMakingValue} onChange={(e) => setF({ ...f, defaultMakingValue: e.target.value })} /></div>)}
@@ -279,7 +289,7 @@ export default function RegisterProduct() {
           <h2 className="mb-2 font-extrabold text-ink">Label preview</h2>
           <div className="overflow-hidden rounded-md border border-dashed border-slate-300 bg-white" style={{ width: '100mm', height: '50mm', maxWidth: '100%' }}>
             <div style={{ transform: 'scale(2)', transformOrigin: 'top left', width: '50mm', height: '25mm' }}>
-              <LabelCard shop={settings.shopName || 'Your shop'} name={(artificial ? '' : piece.name) || f.name || 'Product name'} purity={artificial ? '' : f.purity} netWeight={net.toFixed(3)} sku={nextSku} barcode={piece.barcode || 'WN000000'} category={f.type} attrs={piece.attrs} categories={cats} />
+              <LabelCard shop={settings.shopName || 'Your shop'} name={(artificial ? '' : piece.name) || f.name || 'Product name'} purity={artificial ? 'Artificial' : f.purity} netWeight={net.toFixed(3)} sku={nextSku} barcode={piece.barcode || 'WN000000'} category={f.type} attrs={piece.attrs} categories={cats} />
             </div>
           </div>
           <p className="mt-2 text-xs text-slate-500">Printed size is 50 × 25 mm. This preview is enlarged.</p>

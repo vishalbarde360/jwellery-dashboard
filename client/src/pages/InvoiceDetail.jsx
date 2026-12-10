@@ -5,6 +5,7 @@ import { useAuth } from '../context/AuthContext';
 import { money } from '../status';
 import { fmtDateTime } from '../format';
 import { Badge, Notice, Table } from '../components/Bits';
+import DeleteConfirmModal from '../components/DeleteConfirmModal';
 import InvoiceView from '../components/InvoiceView';
 import FormatToggle from '../components/FormatToggle';
 import PriceBreakup from '../components/PriceBreakup';
@@ -18,6 +19,11 @@ export default function InvoiceDetail() {
   const [tab, setTab] = useState('details');
   const [format, setFormat] = useState('a4');
   const [msg, setMsg] = useState(null);
+  const [deleteOpen, setDeleteOpen] = useState(false);
+  const [deleteReason, setDeleteReason] = useState('');
+  const [deleteNumber, setDeleteNumber] = useState('');
+  const [deleteError, setDeleteError] = useState('');
+  const [deleting, setDeleting] = useState(false);
   useEffect(() => { api.get(`/invoices/${id}/detail`).then((r) => setD(r.data)).catch((e) => setMsg({ type: 'err', text: errMsg(e) })); }, [id]);
 
   const voidBill = async () => {
@@ -32,16 +38,31 @@ export default function InvoiceDetail() {
     } catch (x) { setMsg({ type: 'err', text: errMsg(x) }); }
   };
 
+  const openDeleteBill = () => {
+    setDeleteReason('');
+    setDeleteNumber('');
+    setDeleteError('');
+    setDeleteOpen(true);
+  };
+
+  const closeDeleteBill = () => {
+    if (deleting) return;
+    setDeleteOpen(false);
+    setDeleteError('');
+  };
+
   const deleteBill = async () => {
+    if (deleting) return;
     const no = d.invoice.invoiceNo;
-    const reason = window.prompt(`DELETE bill ${no} for good?\n\nIt will disappear from invoices, sales and reports, and its pieces go back into stock. This cannot be undone.\n\nWhy is it being deleted?`);
-    if (reason === null) return;
-    if (reason.trim().length < 3) return setMsg({ type: 'err', text: 'Write the reason for deleting the bill.' });
-    if (window.prompt(`Type the bill number ${no} to confirm the delete:`)?.trim().toUpperCase() !== no) return setMsg({ type: 'err', text: 'Bill number did not match. Nothing was deleted.' });
+    if (deleteReason.trim().length < 3) return setDeleteError('Write the reason for deleting the bill.');
+    if (deleteNumber.trim().toUpperCase() !== no.toUpperCase()) return setDeleteError('Bill number did not match. Nothing was deleted.');
+    setDeleteError('');
+    setDeleting(true);
     try {
-      await api.delete(`/invoices/${id}`, { data: { reason: reason.trim() } });
+      await api.delete(`/invoices/${id}`, { data: { reason: deleteReason.trim() } });
       nav('/invoices', { replace: true, state: { deleted: no } });
-    } catch (x) { setMsg({ type: 'err', text: errMsg(x) }); }
+    } catch (x) { setDeleteError(errMsg(x)); }
+    finally { setDeleting(false); }
   };
 
   const reprint = async () => { try { await api.post(`/invoices/${id}/reprint`); window.print(); } catch (x) { setMsg({ type: 'err', text: errMsg(x) }); } };
@@ -57,12 +78,30 @@ export default function InvoiceDetail() {
         <h1 className="text-2xl font-extrabold text-ink">{inv.invoiceNo}</h1>
         <span className={`rounded px-2 py-0.5 text-xs font-bold ${inv.status === 'paid' ? 'bg-leaf-soft text-leaf' : 'bg-ruby-soft text-ruby'}`}>{inv.status === 'paid' ? 'Paid' : 'Cancelled'}</span>
         {inv.status === 'paid' && can('invoices.void') && <button className="rounded-md border border-ruby px-3 py-1.5 text-sm font-semibold text-ruby hover:bg-ruby-soft" onClick={voidBill}>Cancel bill</button>}
-        {can('invoices.delete') && <button className="rounded-md bg-ruby px-3 py-1.5 text-sm font-semibold text-white hover:opacity-90" onClick={deleteBill}>Delete bill</button>}
+        {can('invoices.delete') && <button className="rounded-md bg-ruby px-3 py-1.5 text-sm font-semibold text-white hover:opacity-90" onClick={openDeleteBill}>Delete bill</button>}
         <div role="tablist" className="ml-auto flex gap-2">
           {[['details', 'Details'], ['print', 'Print copy']].map(([k, l]) => <button key={k} role="tab" aria-selected={tab === k} onClick={() => setTab(k)} className={`rounded-md px-3 py-1.5 text-sm font-semibold ${tab === k ? 'bg-ink text-white' : 'border border-paper-line bg-white'}`}>{l}</button>)}
         </div>
       </div>
       <Notice msg={msg} />
+      <DeleteConfirmModal
+        open={deleteOpen}
+        title={d ? `Delete bill ${d.invoice.invoiceNo} for good?` : ''}
+        description="It will disappear from invoices, sales and reports, and its pieces will go back into stock."
+        details={d && `${d.invoice.customer?.name || 'Walk-in'} · ${money(d.invoice.grandTotal)}`}
+        reasonLabel="Why is it being deleted?"
+        reason={deleteReason}
+        onReasonChange={(value) => { setDeleteReason(value); setDeleteError(''); }}
+        reasonPlaceholder="Enter the reason for deleting this bill"
+        confirmValueLabel="Type the bill number"
+        expectedValue={d?.invoice.invoiceNo}
+        confirmValue={deleteNumber}
+        onConfirmValueChange={(value) => { setDeleteNumber(value); setDeleteError(''); }}
+        error={deleteError}
+        busy={deleting}
+        onCancel={closeDeleteBill}
+        onConfirm={deleteBill}
+      />
       {inv.status === 'void' && (
         <div className="rounded-md border border-ruby/30 bg-ruby-soft p-3 text-sm text-ruby print:hidden">
           <b>This bill is cancelled.</b> {inv.voidReason ? `Reason: ${inv.voidReason}. ` : ''}{inv.voidedAt ? `Cancelled on ${fmtDateTime(inv.voidedAt, settings.timezone)}.` : ''} It does not count in sales or reports.

@@ -3,9 +3,9 @@ import { getRates } from '../services/aibRatesService.js';
 
 const router = express.Router();
 
-router.get('/', async (_req, res) => {
+router.get('/', async (req, res) => {
   try {
-    res.json(await getRates());
+    res.json(await getRates({ force: req.query.refresh === 'true' }));
   } catch (e) {
     res.status(503).json({ error: 'Rates unavailable', reason: e.message });
   }

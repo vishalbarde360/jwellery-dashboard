@@ -135,9 +135,18 @@ router.get('/dashboard', async (req, res) => {
     out.rates = { gold22: rates.get('gold|22K')?.perGram ?? null };
     const start = dayRange(today, today, tz).$gte;
     const pairs = await Item.aggregate([{ $match: { status: 'available' } }, { $group: { _id: { metal: '$metal', purity: '$purity' } } }]);
+    const alertedRateKeys = new Set();
     for (const p of pairs) {
+      if (p._id.metal === 'artificial') continue;
       const r = rates.get(`${p._id.metal}|${p._id.purity}`);
-      if (!r || r.at < start) out.alerts.push({ level: 'warn', text: `Today's ${p._id.metal} ${p._id.purity} rate is not set`, href: '/rates' });
+      if (!r || r.at < start) {
+        const metal = p._id.metal;
+        const alertKey = metal === 'gold' || metal === 'silver' ? metal : `${metal}|${p._id.purity}`;
+        if (alertedRateKeys.has(alertKey)) continue;
+        alertedRateKeys.add(alertKey);
+        const label = metal === 'gold' || metal === 'silver' ? metal : `${metal} ${p._id.purity}`;
+        out.alerts.push({ level: 'warn', text: `Today's ${label} rate is not set`, href: '/rates' });
+      }
     }
   }
   if (can(role, 'returns.approve')) {

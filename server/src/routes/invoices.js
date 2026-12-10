@@ -35,6 +35,15 @@ const withPublicUrl = (inv) => {
   return { ...o, publicUrl: o?.publicToken && base ? `${base}/bill/${o.publicToken}` : undefined };
 };
 
+async function withCustomerAddress(inv) {
+  const out = inv && typeof inv.toObject === 'function' ? inv.toObject() : inv;
+  if (!out || out.customer?.address || (!out.customerId && !out.customer?.phone)) return out;
+  const lookup = out.customerId ? Customer.findById(out.customerId) : Customer.findOne({ phone: out.customer.phone });
+  const customer = await lookup.select('address').lean();
+  if (customer?.address) out.customer = { ...(out.customer || {}), address: customer.address };
+  return out;
+}
+
 function parsePayments(payments) {
   const pays = (Array.isArray(payments) ? payments : []).map((p) => ({ mode: p.mode, amount: Number(p.amount), ref: p.ref }));
   if (!pays.length || pays.some((p) => !MODES.includes(p.mode) || !(p.amount > 0))) {
@@ -137,14 +146,13 @@ export async function createInvoiceTx(session, { req, codes, discount = 0, overr
   }
 
   let customerId;
-  let customer = { name: customerIn?.name, phone: customerIn?.phone, address: customerIn?.address, pan: customerIn?.pan, gstin: customerIn?.gstin };
+  let customer = { name: customerIn?.name, phone: customerIn?.phone, address: customerIn?.address, dob: customerIn?.dob, pan: customerIn?.pan, gstin: customerIn?.gstin };
   if (customerIdIn) {
     const c = await Customer.findById(customerIdIn).session(session).lean();
     if (!c) throw new HttpError(400, 'Customer not found');
     customerId = c._id;
     // Copy of the customer's details at the time of sale, so later edits never change an old bill.
-    // Date of birth is not copied: a bill does not need it.
-    customer = { name: c.name, phone: c.phone, address: c.address, pan: c.pan, gstin: c.gstin };
+    customer = { name: c.name, phone: c.phone, address: c.address, dob: c.dob, pan: c.pan, gstin: c.gstin };
   }
 
   // Large cash sales need the customer's PAN (checked on the server, the screen cannot skip it).
@@ -210,11 +218,11 @@ router.post('/', need('billing.create'), idempotent, async (req, res, next) => {
         audit(req, 'line.edit', 'Invoice', invoice.invoiceNo, { barcode: l.barcode, edits: l.edits });
       }
     }
-    res.status(201).json(withPublicUrl(invoice));
+    res.status(201).json(withPublicUrl(await withCustomerAddress(invoice)));
   } catch (e) {
     if (e.code === 11000 && String(e.message).includes('idempotencyKey')) {
       const existing = await Invoice.findOne({ idempotencyKey: req.idempotencyKey }).lean();
-      if (existing) return res.status(200).json(withPublicUrl(existing));
+      if (existing) return res.status(200).json(withPublicUrl(await withCustomerAddress(existing)));
     }
     next(e);
   }
@@ -238,20 +246,20 @@ router.get('/', needAny('billing.create', 'sales.read'), async (req, res) => {
 });
 
 router.get('/by-no/:no', needAny('returns.create', 'sales.read'), async (req, res) => {
-  const inv = await Invoice.findOne({ invoiceNo: req.params.no.toUpperCase() }).lean();
+  const inv = await withCustomerAddress(await Invoice.findOne({ invoiceNo: req.params.no.toUpperCase() }).lean());
   inv ? res.json(inv) : res.status(404).json({ message: 'No bill with that number' });
 });
 
 const mayView = (req, inv) => inv && (can(req.user.role, 'sales.read') || String(inv.createdBy) === String(req.user._id));
 
 router.get('/:id', needAny('billing.create', 'sales.read'), async (req, res) => {
-  const inv = await Invoice.findById(req.params.id).lean();
+  const inv = await withCustomerAddress(await Invoice.findById(req.params.id).lean());
   mayView(req, inv) ? res.json(inv) : res.status(404).json({ message: 'Invoice not found' });
 });
 
 // Everything behind one bill: price breakup, who made it, price changes with reasons, returns, stock movements.
 router.get('/:id/detail', needAny('billing.create', 'sales.read'), async (req, res) => {
-  const inv = await Invoice.findById(req.params.id).lean();
+  const inv = await withCustomerAddress(await Invoice.findById(req.params.id).lean());
   if (!mayView(req, inv)) return res.status(404).json({ message: 'Invoice not found' });
   const wide = can(req.user.role, 'sales.read');
   const [returns, createdBy, overrides, movements] = await Promise.all([

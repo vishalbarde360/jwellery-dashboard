@@ -89,6 +89,14 @@ export default function Rates() {
   };
   const rows = showAll ? hist : hist.slice(0, 7);
   const last = hist[0];
+  const otherRate = latest
+    .filter((r) => r._id.metal === 'other')
+    .reduce((newest, r) => !newest || new Date(r.at) > new Date(newest.at) ? r : newest, null);
+  const primaryRates = [
+    { metal: 'gold', purity: '22K', label: 'Gold', rate: latest.find((r) => r._id.metal === 'gold' && r._id.purity === '22K') },
+    { metal: 'silver', purity: '925', label: 'Silver', rate: latest.find((r) => r._id.metal === 'silver' && r._id.purity === '925') },
+    { metal: 'other', purity: otherRate?._id.purity || '', label: 'Other', rate: otherRate },
+  ];
 
   const exportCsv = () => {
     const lines = [['When', 'Metal', 'Purity', 'Rate per g', 'Set by'], ...hist.map((h) => [fmtDateTime(h.createdAt, settings.timezone), h.metal, h.purity, h.perGram, h.setBy?.name || ''])];
@@ -116,19 +124,22 @@ export default function Rates() {
       </div>
 
       {/* Current rates (click one to edit it) */}
-      <div className="grid gap-3 sm:grid-cols-2 lg:grid-cols-4">
-        {latest.map((r) => {
-          const active = sameKey(r._id, f);
+      <div className="grid gap-3 sm:grid-cols-2 lg:grid-cols-3">
+        {primaryRates.map((r) => {
+          const active = r.metal === 'other' ? f.metal === 'other' : sameKey({ metal: r.metal, purity: r.purity }, f);
           return (
-            <button key={r._id.metal + r._id.purity} type="button" onClick={() => setF({ ...f, metal: r._id.metal, purity: r._id.purity })}
+            <button key={r.metal} type="button" onClick={() => setF({ ...f, metal: r.metal, purity: r.purity })}
               className={`${card} p-4 text-left ${active ? 'ring-2 ring-[#b8892f]' : ''}`}>
-              <div className="text-xs font-semibold capitalize text-stone-500">{r._id.metal} {r._id.purity}</div>
-              <div className="mt-1 text-2xl font-extrabold" style={{ color: MAROON }}>{money(r.perGram)}<span className="text-xs font-semibold text-stone-500"> per g</span></div>
-              <div className="text-[11px] text-stone-400">Set {fmtDateTime(r.at, settings.timezone)}</div>
+              <div className="text-xs font-semibold capitalize text-stone-500">{r.label}</div>
+              {r.rate ? (
+                <>
+                  <div className="mt-1 text-2xl font-extrabold" style={{ color: MAROON }}>{money(r.rate.perGram)}<span className="text-xs font-semibold text-stone-500"> per g</span></div>
+                  <div className="text-[11px] text-stone-400">Set {fmtDateTime(r.rate.at, settings.timezone)}</div>
+                </>
+              ) : <div className="mt-1 text-sm font-semibold text-stone-400">No rate set yet</div>}
             </button>
           );
         })}
-        {!latest.length && <div className="text-sm text-stone-400">No rates set yet.</div>}
       </div>
 
       {/* Benchmark setter */}

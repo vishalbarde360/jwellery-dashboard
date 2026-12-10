@@ -139,9 +139,9 @@ async function fetchFromAIB() {
   }
 }
 
-export async function getRates() {
+export async function getRates({ force = false } = {}) {
   const now = Date.now();
-  if (cache.data && now - cache.fetchedAt < CACHE_MS) return { ...cache.data, stale: false };
+  if (!force && cache.data && now - cache.fetchedAt < CACHE_MS) return { ...cache.data, stale: false };
   try {
     const data = await fetchFromAIB();
     cache = { data, fetchedAt: now };

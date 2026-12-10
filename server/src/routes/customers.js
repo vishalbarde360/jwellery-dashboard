@@ -46,7 +46,7 @@ router.get('/', need('customers.read'), async (req, res) => {
     const r = new RegExp(escapeRegex(req.query.q), 'i');
     filter.$or = [{ name: r }, { phone: r }, { pan: r }, { gstin: r }];
   }
-  res.json(await Customer.find(filter).sort({ name: 1 }).limit(50).lean());
+  res.json(await Customer.find(filter).sort({ createdAt: -1, name: 1 }).limit(50).lean());
 });
 
 router.post('/', need('customers.write'), async (req, res, next) => {

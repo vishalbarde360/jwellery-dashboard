@@ -41,7 +41,7 @@ await tenantStore.run({ bypass: true }, async () => {
     { tenant: a._id, metal: 'silver', purity: '925', perGram: 95 },
   ]);
   await Setting.create({ tenant: a._id, branch: branch._id, shopName: 'Demo Jewellers', gstin: '27ABCDE1234F1Z5', address: 'Main Road, Pune', phone: '9800000001', timezone: 'Asia/Kolkata' });
-  await Customer.create({ tenant: a._id, name: 'Asha Patil', phone: '9890000000' });
+  await Customer.create({ tenant: a._id, name: 'Asha Patil', phone: '9890000000', address: 'Main Road, Pune', dob: new Date('1990-01-01') });
   const [ring, chain] = await Product.create([
     { tenant: a._id, name: 'Gold Ring 22K', category: 'ring', metal: 'gold', purity: '22K', defaultWastagePercent: 6, defaultMakingType: 'percent', defaultMakingValue: 10 },
     { tenant: a._id, name: 'Gold Chain 22K', category: 'chain', metal: 'gold', purity: '22K', defaultWastagePercent: 5, defaultMakingType: 'per_gram', defaultMakingValue: 450 },

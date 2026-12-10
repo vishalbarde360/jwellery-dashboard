@@ -11,7 +11,7 @@ import { audit, diff } from '../utils/audit.js';
 import { CATEGORIES, validateAttrs } from '../config/categories.js';
 import { protect, need } from '../middleware/auth.js';
 import { can } from '../config/permissions.js';
-import { priceItem } from '../utils/pricing.js';
+import { priceItem, usesFixedPrice } from '../utils/pricing.js';
 
 const router = Router();
 router.use(protect);
@@ -28,11 +28,11 @@ router.get('/scan/:barcode', need('billing.create'), async (req, res) => {
   if (!item) return res.status(404).json({ message: 'Tag not found' });
   if (item.status !== 'available') return res.status(409).json({ message: `This piece cannot be sold: ${STATUS_LABEL[item.status]}` });
 
-  const rate = await Rate.findOne({ metal: item.metal, purity: item.purity }).sort({ createdAt: -1 }).lean();
-  if (!rate) return res.status(422).json({ message: `Set today's ${item.metal} ${item.purity} rate first` });
+  const rate = usesFixedPrice(item) ? null : await Rate.findOne({ metal: item.metal, purity: item.purity }).sort({ createdAt: -1 }).lean();
+  if (!usesFixedPrice(item) && !rate) return res.status(422).json({ message: `Set today's ${item.metal} ${item.purity} rate first` });
   const settings = (await Setting.findOne().lean()) || {};
 
-  res.json({ item: clean(req.user.role)(item), ratePerGram: rate.perGram, price: priceItem(item, rate.perGram, settings) });
+  res.json({ item: clean(req.user.role)(item), ratePerGram: rate?.perGram || 0, price: priceItem(item, rate?.perGram || 0, settings) });
 });
 
 router.get('/', need('stock.read'), async (req, res) => {

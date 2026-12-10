@@ -5,6 +5,8 @@ import Decimal from 'decimal.js';
 const D = (n) => new Decimal(n ?? 0);
 const r2 = (d) => d.toDecimalPlaces(2, Decimal.ROUND_HALF_UP);
 export const round2 = (n) => r2(D(n)).toNumber();
+export const isArtificialItem = (item) => item?.metal === 'artificial' || /^ART-/i.test(String(item?.sku || ''));
+export const usesFixedPrice = (item) => isArtificialItem(item) || (item?.priceMethod || 'weight') === 'fixed';
 
 /**
  * Price methods
@@ -15,11 +17,14 @@ export const round2 = (n) => r2(D(n)).toNumber();
  * overrideSubtotal (optional): a manager's logged price change for this piece (before tax).
  */
 export function priceItem(item, ratePerGram, { gstPercent = 3, discount = 0, roundTo = 1, overrideSubtotal, interState = false } = {}) {
-  const method = item.priceMethod || 'weight';
+  const method = isArtificialItem(item) ? 'fixed' : item.priceMethod || 'weight';
   let metal = D(0), wastage = D(0), making = D(0), stones = D(0), fixed = D(0);
 
   if (method === 'fixed') {
-    fixed = r2(D(item.fixedPrice));
+    const sourcePrice = isArtificialItem(item) && item.sellingPrice !== undefined && item.sellingPrice !== null
+      ? item.sellingPrice
+      : item.fixedPrice;
+    fixed = r2(D(sourcePrice));
   } else {
     const w = D(method === 'gross_weight' ? item.grossWeight : item.netWeight);
     metal = r2(w.times(D(ratePerGram)));

@@ -6,10 +6,10 @@ export default function useAibRates(intervalMs = 60000) {
   const [error, setError] = useState(false);
   const [loading, setLoading] = useState(false);
 
-  const load = useCallback(async () => {
+  const load = useCallback(async (force = false) => {
     setLoading(true);
     try {
-      const res = await api.get('/aib-gold-rates');
+      const res = await api.get('/aib-gold-rates', force ? { params: { refresh: 'true' } } : undefined);
       setData(res.data);
       setError(false);
     } catch {

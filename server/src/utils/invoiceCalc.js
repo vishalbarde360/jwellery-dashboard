@@ -1,5 +1,5 @@
 import Decimal from 'decimal.js';
-import { priceItem } from './pricing.js';
+import { priceItem, usesFixedPrice } from './pricing.js';
 
 const D = (n) => new Decimal(n ?? 0);
 const sum = (arr, f) => arr.reduce((t, x) => t.plus(D(f(x))), D(0));
@@ -9,7 +9,7 @@ const sum = (arr, f) => arr.reduce((t, x) => t.plus(D(f(x))), D(0));
 export function buildLines(items, rateOf, settings = {}, discount = 0, overrides = {}, interState = false) {
   const opts = { gstPercent: settings.gstPercent, roundTo: settings.roundTo, interState };
   const base = items.map((it) => {
-    const rate = (it.priceMethod || 'weight') === 'fixed' ? 0 : rateOf(it);
+    const rate = usesFixedPrice(it) ? 0 : rateOf(it);
     const ov = overrides[it.barcode];
     return { it, rate, ov, p: priceItem(it, rate, { ...opts, overrideSubtotal: ov?.price }) };
   });

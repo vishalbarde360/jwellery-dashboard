@@ -2,6 +2,7 @@ import { useEffect, useRef, useState } from 'react';
 import api, { errMsg } from '../api';
 import { useAuth } from '../context/AuthContext';
 import { money, newKey } from '../status';
+import { fmtDate } from '../format';
 import { Notice } from '../components/Bits';
 import InvoiceView from '../components/InvoiceView';
 import FormatToggle from '../components/FormatToggle';
@@ -39,7 +40,7 @@ const waFor = (cust, inv) => (cust?.phone ? waLink(cust.phone, {
   customerName: cust.name,
   number: inv?.number || inv?.invoiceNo || '',
   total: inv?.grandTotal ?? inv?.total ?? '',
-  publicUrl: inv?.publicUrl,
+  publicUrl: inv?.publicUrl || (inv?.publicToken ? `${window.location.origin}/bill/${inv.publicToken}` : undefined),
 }) : null);
 
 // Purity choices in the line editor (same as Register Product).
@@ -156,17 +157,35 @@ export default function Billing() {
 
   const addCustomer = async (e) => {
     e.preventDefault();
+    const address = newC.address.trim();
+    const dob = newC.dob.trim();
+    const phone = newC.phone.trim().replace(/[\s-]/g, '');
+    if (!/^\+?\d{10,15}$/.test(phone)) return setMsg({ type: 'err', text: 'Enter a phone number of 10 to 15 digits.' });
+    if (!address) return setMsg({ type: 'err', text: 'Customer address is required.' });
+    if (!dob) return setMsg({ type: 'err', text: 'Customer date of birth is required.' });
     const pan = newC.pan.trim().toUpperCase();
     const gstin = newC.gstin.trim().toUpperCase();
     if (pan && !PAN_RE.test(pan)) return setMsg({ type: 'err', text: 'PAN is not valid. Format: ABCDE1234F' });
     if (gstin && !GST_RE.test(gstin)) return setMsg({ type: 'err', text: 'GST number is not valid. It must be 15 characters.' });
-    const body = { name: newC.name.trim(), phone: newC.phone.trim() };
-    if (newC.address.trim()) body.address = newC.address.trim();
+    const body = { name: newC.name.trim(), phone, address, dob };
     if (pan) body.pan = pan;
     if (gstin) body.gstin = gstin;
-    if (newC.dob) body.dob = newC.dob;
     try { const { data } = await api.post('/customers', body); setCustomer(data); setNewC(null); setMsg(null); }
-    catch (x) { if (x.response?.data?.customer) { setCustomer(x.response.data.customer); setNewC(null); } else setMsg({ type: 'err', text: errMsg(x) }); }
+    catch (x) {
+      if (x.response?.data?.customer) {
+        const existing = x.response.data.customer;
+        try {
+          const missing = {};
+          for (const [field, value] of Object.entries({ address, dob, pan, gstin })) {
+            if (!existing[field] && value) missing[field] = value;
+          }
+          const saved = Object.keys(missing).length
+            ? (await api.patch(`/customers/${existing._id}`, missing)).data
+            : existing;
+          setCustomer(saved); setNewC(null); setMsg(null);
+        } catch (updateError) { setMsg({ type: 'err', text: errMsg(updateError) }); }
+      } else setMsg({ type: 'err', text: errMsg(x) });
+    }
   };
 
   const total = quote?.grandTotal ?? 0;
@@ -413,9 +432,11 @@ export default function Billing() {
                 <div className="grid h-10 w-10 shrink-0 place-items-center rounded-full text-sm font-extrabold text-white" style={{ background: GOLD }}>{(customer.name || '?').split(' ').map((w) => w[0]).slice(0, 2).join('').toUpperCase()}</div>
                 <div className="min-w-0 flex-1">
                   <div className="truncate font-bold" style={{ color: MAROON }}>{customer.name}</div>
-                  <div className="text-xs text-stone-500">{customer.phone}</div>
-                  {customer.gstin && <div className="text-[11px] text-stone-500">GST: {customer.gstin}</div>}
-                  {customer.pan && <div className="text-[11px] text-stone-500">PAN: {customer.pan}</div>}
+                  <div className="text-xs text-stone-500">Phone: {customer.phone || 'N/A'}</div>
+                  <div className="text-[11px] text-stone-500">Address: {customer.address || 'N/A'}</div>
+                  <div className="text-[11px] text-stone-500">Date of birth: {customer.dob ? fmtDate(customer.dob, 'UTC') : 'N/A'}</div>
+                  <div className="text-[11px] text-stone-500">GST: {customer.gstin || 'N/A'}</div>
+                  <div className="text-[11px] text-stone-500">PAN: {customer.pan || 'N/A'}</div>
                 </div>
                 <button className="text-xs font-semibold text-red-700 underline" onClick={() => setCustomer(null)}>Remove</button>
               </div>
@@ -423,7 +444,7 @@ export default function Billing() {
               <form onSubmit={addCustomer} className="space-y-2">
                 <input aria-label="Customer name" className={input} placeholder="Name" required value={newC.name} onChange={(e) => setNewC({ ...newC, name: e.target.value })} />
                 <input aria-label="Customer phone" className={input} placeholder="Phone" inputMode="tel" required value={newC.phone} onChange={(e) => setNewC({ ...newC, phone: e.target.value })} />
-                <textarea aria-label="Customer address" className={input} rows={2} placeholder="Address" value={newC.address} onChange={(e) => setNewC({ ...newC, address: e.target.value })} />
+                <textarea aria-label="Customer address" required className={input} rows={2} placeholder="Address" value={newC.address} onChange={(e) => setNewC({ ...newC, address: e.target.value })} />
                 <div className="grid grid-cols-2 gap-2">
                   <div>
                     <label className={lab} htmlFor="pan">PAN</label>
@@ -431,7 +452,7 @@ export default function Billing() {
                   </div>
                   <div>
                     <label className={lab} htmlFor="dob">Date of birth</label>
-                    <input id="dob" type="date" className={input} max={new Date().toISOString().slice(0, 10)} value={newC.dob} onChange={(e) => setNewC({ ...newC, dob: e.target.value })} />
+                    <input id="dob" type="date" required className={input} max={new Date().toISOString().slice(0, 10)} value={newC.dob} onChange={(e) => setNewC({ ...newC, dob: e.target.value })} />
                   </div>
                 </div>
                 <div>

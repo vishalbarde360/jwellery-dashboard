@@ -4,6 +4,7 @@ import Setting from '../models/Setting.js';
 import { can } from '../config/permissions.js';
 import { STATUS_LABEL } from '../config/lifecycle.js';
 import { buildLines } from './invoiceCalc.js';
+import { usesFixedPrice } from './pricing.js';
 import { HttpError } from './errors.js';
 
 export function parseCodes(barcodes) {
@@ -125,7 +126,7 @@ export async function quote({ codes, discount, overrides = {}, lineEdits = [], r
 
   const settings = (await opt(Setting.findOne().lean())) || {};
   const rateMap = {};
-  for (const key of new Set(edited.filter((i) => (i.priceMethod || 'weight') !== 'fixed').map((i) => `${i.metal}|${i.purity}`))) {
+  for (const key of new Set(edited.filter((i) => !usesFixedPrice(i)).map((i) => `${i.metal}|${i.purity}`))) {
     const [metal, purity] = key.split('|');
     const r = await opt(Rate.findOne({ metal, purity }).sort({ createdAt: -1 }).lean());
     if (!r) throw new HttpError(422, `Set today's ${metal} ${purity} rate first`);

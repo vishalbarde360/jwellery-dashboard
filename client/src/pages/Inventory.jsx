@@ -17,6 +17,7 @@ const btnMain = 'rounded-lg px-4 py-2 text-sm font-bold text-white disabled:opac
 const METHODS = [['weight', 'Net weight x rate + wastage + making'], ['gross_weight', 'Gross weight x rate + making'], ['fixed', 'Fixed price']];
 const TYPES = ['purchase', 'sale', 'return', 'transfer', 'adjustment', 'inspection'];
 const SIZES = [25, 50, 100];
+const isArtificialItem = (i) => i?.metal === 'artificial' || /^ART-/i.test(String(i?.sku || ''));
 
 // Stock summary cards: gold, silver and artificial (every piece whose metal is not gold or silver).
 // `filter` is the metal filter that opens when the card is clicked.
@@ -87,12 +88,14 @@ export default function Inventory() {
     act(async () => { await api.patch(`/items/${edit._id}`, body); setEdit(null); }, 'Saved. The change is in the audit log.');
   };
   const exportCsv = () => {
-    const lines = [['Barcode', 'Name', 'SKU', 'Metal', 'Purity', 'Gross g', 'Net g', 'Status'], ...items.map((i) => [i.barcode, i.name, i.sku || '', i.metal, i.purity, i.grossWeight, i.netWeight, i.status])];
+    const lines = [['Barcode', 'Name', 'SKU', 'Metal', 'Purity', 'Gross g', 'Net g', 'Status'], ...items.map((i) => [i.barcode, i.name, i.sku || '', i.metal, isArtificialItem(i) ? 'Artificial' : i.purity, i.grossWeight, i.netWeight, i.status])];
     const csv = lines.map((l) => l.map((v) => `"${String(v ?? '').replace(/"/g, '""')}"`).join(',')).join('\n');
     const a = document.createElement('a'); a.href = URL.createObjectURL(new Blob([csv], { type: 'text/csv' })); a.download = 'inventory.csv'; a.click(); URL.revokeObjectURL(a.href);
   };
 
   const showCost = items.some((i) => i.costPrice !== undefined);
+  const showSellingPrice = items.some(isArtificialItem);
+  const inventoryColumnCount = 7 + Number(showCost) + Number(showSellingPrice);
   const editCat = edit && cats.find((c) => c.key === edit.category);
   const catLabel = (k) => cats.find((c) => c.key === k)?.label || k || '';
   const pending = adjs.filter((a) => a.status === 'pending');
@@ -212,7 +215,7 @@ export default function Inventory() {
           <div className="grid gap-3 md:grid-cols-[2fr_1fr_1fr_1fr_1fr]">
             <div><label className={lab} htmlFor="fq">Search</label><input id="fq" className={input} placeholder="Scan barcode, name or SKU" value={get('q')} onChange={(e) => setParam('q', e.target.value)} /></div>
             <div><label className={lab} htmlFor="fs">Status</label><select id="fs" className={input} value={get('status')} onChange={(e) => setParam('status', e.target.value)}><option value="">All</option>{Object.entries(STATUS).map(([k, s]) => <option key={k} value={k}>{s.label}</option>)}</select></div>
-            <div><label className={lab} htmlFor="fm">Metal</label><select id="fm" className={input} value={get('metal')} onChange={(e) => setParam('metal', e.target.value)}><option value="">All</option>{['gold', 'silver', 'diamond', 'other'].map((m) => <option key={m}>{m}</option>)}</select></div>
+            <div><label className={lab} htmlFor="fm">Metal</label><select id="fm" className={input} value={get('metal')} onChange={(e) => setParam('metal', e.target.value)}><option value="">All</option>{['gold', 'silver', 'artificial', 'other'].map((m) => <option key={m}>{m}</option>)}</select></div>
             <div><label className={lab} htmlFor="fp">Purity</label><input id="fp" className={input} placeholder="22K" value={get('purity')} onChange={(e) => setParam('purity', e.target.value)} /></div>
             <div><label className={lab} htmlFor="fc">Category</label><select id="fc" className={input} value={get('category')} onChange={(e) => setParam('category', e.target.value)}><option value="">All</option>{cats.map((c) => <option key={c.key} value={c.key}>{c.label}</option>)}</select></div>
           </div>
@@ -224,7 +227,7 @@ export default function Inventory() {
 
         <div className={`${card} overflow-x-auto`}>
           <table className="w-full min-w-[900px] text-left text-sm">
-            <thead><tr className="border-b border-[#ece2d0]"><Th>Item & category</Th><Th>Barcode / SKU</Th><Th>Metal & purity</Th><Th>Gross wt</Th><Th>Net wt</Th>{showCost && <Th>Cost</Th>}<Th>Status</Th><Th> </Th></tr></thead>
+            <thead><tr className="border-b border-[#ece2d0]"><Th>Item & category</Th><Th>Barcode / SKU</Th><Th>Metal & purity</Th><Th>Gross wt</Th><Th>Net wt</Th>{showCost && <Th>Purchase price</Th>}{showSellingPrice && <Th>Selling price</Th>}<Th>Status</Th><Th> </Th></tr></thead>
             <tbody>
               {items.map((i) => (
                 <tr key={i._id} className="border-b border-[#f3ebdc] align-middle">
@@ -235,9 +238,10 @@ export default function Inventory() {
                     </div>
                   </td>
                   <td className="p-3"><div className="font-semibold">{i.barcode}</div><div className="text-xs text-stone-500">{i.sku || '—'}</div></td>
-                  <td className="p-3"><span className="rounded bg-[#f6ead0] px-2 py-0.5 text-xs font-bold capitalize text-[#7a5a12]">{i.metal} {i.purity}</span></td>
+                  <td className="p-3"><span className="rounded bg-[#f6ead0] px-2 py-0.5 text-xs font-bold capitalize text-[#7a5a12]">{isArtificialItem(i) ? 'Artificial' : `${i.metal} ${i.purity}`}</span></td>
                   <td className="p-3">{i.grossWeight} g</td><td className="p-3 font-bold">{i.netWeight} g</td>
                   {showCost && <td className="p-3 font-bold">{i.costPrice !== undefined ? money(i.costPrice) : '—'}</td>}
+                  {showSellingPrice && <td className="p-3 font-bold">{isArtificialItem(i) && (i.sellingPrice ?? i.fixedPrice) !== undefined ? money(i.sellingPrice ?? i.fixedPrice) : '—'}</td>}
                   <td className="p-3"><Badge status={i.status} /></td>
                   <td className="p-3"><div className="flex flex-wrap justify-end gap-1.5">
                     <button className={btnGhost} onClick={() => setParam('history', i.barcode)}>History</button>
@@ -250,7 +254,7 @@ export default function Inventory() {
                   </div></td>
                 </tr>
               ))}
-              {!items.length && <tr><td className="p-4 text-stone-500" colSpan={8}>No pieces match.</td></tr>}
+              {!items.length && <tr><td className="p-4 text-stone-500" colSpan={inventoryColumnCount}>No pieces match.</td></tr>}
             </tbody>
           </table>
         </div>

@@ -11,7 +11,7 @@ export const waLink = (phone, inv, shop = 'Avira Jewellers') => {
     `Invoice No: ${inv.number}\n` +
     `Total Amount: ₹${inv.total}\n\n` +
     (inv.publicUrl
-      ? `View Your Invoice: ${inv.publicUrl}\n\n`
+      ? `Invoice download link (open to view / save as PDF): ${inv.publicUrl}\n\n`
       : '') +
     `We look forward to serving you again!\n` +
     `Thank you!`;

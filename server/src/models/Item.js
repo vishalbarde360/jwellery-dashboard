@@ -20,6 +20,7 @@ const s = new mongoose.Schema(
     netWeight: { type: Number, required: true, min: 0 }, // metal only = gross - stones
     stoneValue: { type: Number, default: 0 },
     costPrice: { type: Number, default: 0 }, // only roles with cost.read may see this
+    sellingPrice: { type: Number, min: 0 }, // artificial jewellery price before GST; copied from the purchase line
     // Price method: weight = net weight x rate + wastage + making + stones. gross_weight = gross weight x rate + making + stones. fixed = one fixed price.
     priceMethod: { type: String, enum: ['weight', 'gross_weight', 'fixed'], default: 'weight' },
     fixedPrice: { type: Number, default: 0 },
