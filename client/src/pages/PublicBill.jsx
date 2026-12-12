@@ -55,12 +55,31 @@ export default function PublicBill() {
         typeof img.decode === 'function' ? img.decode().catch(() => {}) : Promise.resolve()
       )));
 
+      const captureWidth = Math.ceil(invoiceClone.getBoundingClientRect().width);
+      const captureHeight = Math.ceil(invoiceClone.getBoundingClientRect().height);
+      if (!captureWidth || !captureHeight) throw new Error('Invoice layout is empty');
+      const printableHeight = isThermal ? captureHeight : 297 - 16;
+      const captureScale = Math.min(
+        3,
+        16000 / captureWidth,
+        16000 / captureHeight,
+        Math.sqrt(32000000 / (captureWidth * captureHeight)),
+      );
+
       const canvas = await html2canvas(invoiceClone, {
-        scale: 2,
+        // Match the PDF page's CSS viewport so small screens cannot reflow the invoice.
+        windowWidth: Math.ceil((printableWidth * 96) / 25.4),
+        windowHeight: Math.ceil((printableHeight * 96) / 25.4),
+        width: captureWidth,
+        height: captureHeight,
+        scrollX: 0,
+        scrollY: 0,
+        scale: captureScale,
         useCORS: true,
         backgroundColor: '#ffffff',
         logging: false,
       });
+      if (!canvas.width || !canvas.height) throw new Error('PDF render is empty');
       invoiceClone.remove();
       invoiceClone = null;
 
