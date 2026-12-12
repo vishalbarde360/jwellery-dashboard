@@ -31,17 +31,17 @@ async function getBrowser() {
 }
 
 router.get('/public/invoice/:token/pdf', async (req, res) => {
-  const inv = await Invoice.findOne({ publicToken: req.params.token, status: 'paid' })
-    .setOptions({ publicLookup: true })
-    .select('invoiceNo')
-    .lean();
-  if (!inv) return res.status(404).json({ message: 'Not found' });
-
-  const clientUrl = process.env.CLIENT_URL;
-  if (!clientUrl) return res.status(503).json({ message: 'PDF download is temporarily unavailable.' });
-
   let page;
   try {
+    const inv = await Invoice.findOne({ publicToken: req.params.token, status: 'paid' })
+      .setOptions({ publicLookup: true })
+      .select('invoiceNo')
+      .lean();
+    if (!inv) return res.status(404).json({ message: 'Not found' });
+
+    const clientUrl = process.env.CLIENT_URL;
+    if (!clientUrl) return res.status(503).json({ message: 'PDF download is temporarily unavailable.' });
+
     const format = req.query.format === 'thermal' ? 'thermal' : 'a4';
     const billUrl = new URL(`/bill/${encodeURIComponent(req.params.token)}`, clientUrl);
     billUrl.searchParams.set('format', format);
@@ -51,7 +51,9 @@ router.get('/public/invoice/:token/pdf', async (req, res) => {
     page.setDefaultNavigationTimeout(30000);
     page.setDefaultTimeout(30000);
     await page.setViewport({ width: format === 'thermal' ? 360 : 900, height: 1200, deviceScaleFactor: 1 });
-    await page.goto(billUrl.toString(), { waitUntil: 'networkidle0' });
+    // Wait for the SPA shell, then wait specifically for the invoice below. Waiting for
+    // networkidle can hang on analytics or long-lived requests even after the bill loads.
+    await page.goto(billUrl.toString(), { waitUntil: 'domcontentloaded' });
     await page.emulateMediaType('print');
     await page.waitForFunction(() => {
       const invoice = document.getElementById('invoice');
@@ -74,7 +76,7 @@ router.get('/public/invoice/:token/pdf', async (req, res) => {
     });
     return res.send(Buffer.from(pdf));
   } catch (error) {
-    console.error('Public bill PDF render failed:', error.message);
+    console.error('Public bill PDF render failed:', error);
     return res.status(503).json({ message: 'PDF download is temporarily unavailable. Please try again.' });
   } finally {
     await page?.close().catch(() => {});

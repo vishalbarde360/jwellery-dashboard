@@ -6,6 +6,28 @@ import FormatToggle from '../components/FormatToggle';
 
 const MAROON = '#4a1424';
 
+async function getPdfDownloadError(error) {
+  const status = error.response?.status;
+  let serverMessage = '';
+  const body = error.response?.data;
+
+  if (body instanceof Blob) {
+    try {
+      serverMessage = JSON.parse(await body.text()).message || '';
+    } catch { /* non-JSON error response */ }
+  } else if (typeof body?.message === 'string') {
+    serverMessage = body.message;
+  }
+
+  if (status === 404) {
+    return serverMessage.toLowerCase() === 'not found'
+      ? 'This bill could not be found. Refresh the page and try again.'
+      : 'PDF download is not available on the server yet. Please contact the shop.';
+  }
+  if (!status) return 'Could not connect to the server. Check your connection and try again.';
+  return serverMessage || `PDF download failed (error ${status}). Please try again.`;
+}
+
 // Customer's bill page. Opened from the WhatsApp link, no login needed.
 export default function PublicBill() {
   const { token } = useParams();
@@ -40,9 +62,9 @@ export default function PublicBill() {
       document.body.appendChild(link);
       link.click();
       link.remove();
-      window.setTimeout(() => URL.revokeObjectURL(fileUrl), 1000);
-    } catch {
-      setDownloadError('PDF download nahi ho paya. Please dobara try karein.');
+      window.setTimeout(() => URL.revokeObjectURL(fileUrl), 30000);
+    } catch (error) {
+      setDownloadError(await getPdfDownloadError(error));
     } finally {
       setIsDownloading(false);
     }
