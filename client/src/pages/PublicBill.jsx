@@ -11,7 +11,7 @@ export default function PublicBill() {
   const { token } = useParams();
   const [inv, setInv] = useState(null);
   const [err, setErr] = useState('');
-  const [format, setFormat] = useState('a4');
+  const [format, setFormat] = useState(() => (new URLSearchParams(window.location.search).get('format') === 'thermal' ? 'thermal' : 'a4'));
   const [isDownloading, setIsDownloading] = useState(false);
   const [downloadError, setDownloadError] = useState('');
 
@@ -26,98 +26,24 @@ export default function PublicBill() {
     setIsDownloading(true);
     setDownloadError('');
 
-    let invoiceClone;
     try {
-      const [{ default: html2canvas }, { jsPDF }] = await Promise.all([
-        import('html2canvas'),
-        import('jspdf'),
-      ]);
-      const invoice = document.getElementById('invoice');
-      if (!invoice) throw new Error('Invoice is not ready');
-
-      // Render at the selected paper width, independent of the customer's screen size.
-      const isThermal = format === 'thermal';
-      const printableWidth = isThermal ? 74 : 194;
-      invoiceClone = invoice.cloneNode(true);
-      invoiceClone.style.position = 'fixed';
-      invoiceClone.style.left = '0';
-      invoiceClone.style.top = '0';
-      invoiceClone.style.zIndex = '-1';
-      invoiceClone.style.width = `${printableWidth}mm`;
-      invoiceClone.style.maxWidth = 'none';
-      invoiceClone.style.margin = '0';
-      // Match the print stylesheet: A4 has no invoice padding; thermal keeps its 12px padding.
-      if (!isThermal) invoiceClone.style.padding = '0';
-      document.body.appendChild(invoiceClone);
-
-      if (document.fonts?.ready) await document.fonts.ready;
-      await Promise.all([...invoiceClone.querySelectorAll('img')].map((img) => (
-        typeof img.decode === 'function' ? img.decode().catch(() => {}) : Promise.resolve()
-      )));
-
-      const captureWidth = Math.ceil(invoiceClone.getBoundingClientRect().width);
-      const captureHeight = Math.ceil(invoiceClone.getBoundingClientRect().height);
-      if (!captureWidth || !captureHeight) throw new Error('Invoice layout is empty');
-      const printableHeight = isThermal ? captureHeight : 297 - 16;
-      const captureScale = Math.min(
-        3,
-        16000 / captureWidth,
-        16000 / captureHeight,
-        Math.sqrt(32000000 / (captureWidth * captureHeight)),
-      );
-
-      const canvas = await html2canvas(invoiceClone, {
-        // Match the PDF page's CSS viewport so small screens cannot reflow the invoice.
-        windowWidth: Math.ceil((printableWidth * 96) / 25.4),
-        windowHeight: Math.ceil((printableHeight * 96) / 25.4),
-        width: captureWidth,
-        height: captureHeight,
-        scrollX: 0,
-        scrollY: 0,
-        scale: captureScale,
-        useCORS: true,
-        backgroundColor: '#ffffff',
-        logging: false,
+      const response = await api.get(`/public/invoice/${encodeURIComponent(token)}/pdf`, {
+        params: { format },
+        responseType: 'blob',
       });
-      if (!canvas.width || !canvas.height) throw new Error('PDF render is empty');
-      invoiceClone.remove();
-      invoiceClone = null;
+      if (!response.data?.size) throw new Error('PDF is empty');
 
-      const safeInvoiceNo = String(inv.invoiceNo || 'bill').replace(/[\\/:*?"<>|]+/g, '-');
-      const pdf = isThermal
-        ? new jsPDF({ orientation: 'portrait', unit: 'mm', format: [80, (canvas.height / canvas.width) * printableWidth + 6], compress: true })
-        : new jsPDF({ orientation: 'portrait', unit: 'mm', format: 'a4', compress: true });
-
-      if (isThermal) {
-        const contentWidth = printableWidth;
-        const contentHeight = (canvas.height / canvas.width) * contentWidth;
-        pdf.addImage(canvas.toDataURL('image/jpeg', 0.94), 'JPEG', 3, 3, contentWidth, contentHeight);
-      } else {
-        const margin = 8;
-        const contentWidth = 210 - margin * 2;
-        const contentHeight = 297 - margin * 2;
-        const sliceHeight = Math.floor((contentHeight / contentWidth) * canvas.width);
-        let top = 0;
-
-        while (top < canvas.height) {
-          const height = Math.min(sliceHeight, canvas.height - top);
-          const pageCanvas = document.createElement('canvas');
-          pageCanvas.width = canvas.width;
-          pageCanvas.height = height;
-          const context = pageCanvas.getContext('2d');
-          if (!context) throw new Error('Could not prepare PDF page');
-          context.drawImage(canvas, 0, top, canvas.width, height, 0, 0, canvas.width, height);
-          if (top > 0) pdf.addPage();
-          pdf.addImage(pageCanvas.toDataURL('image/jpeg', 0.94), 'JPEG', margin, margin, contentWidth, (height / canvas.width) * contentWidth);
-          top += height;
-        }
-      }
-
-      pdf.save(`${safeInvoiceNo}.pdf`);
+      const fileUrl = URL.createObjectURL(new Blob([response.data], { type: 'application/pdf' }));
+      const link = document.createElement('a');
+      link.href = fileUrl;
+      link.download = `${String(inv.invoiceNo || 'bill').replace(/[\\/:*?"<>|]+/g, '-')}.pdf`;
+      document.body.appendChild(link);
+      link.click();
+      link.remove();
+      window.setTimeout(() => URL.revokeObjectURL(fileUrl), 1000);
     } catch {
       setDownloadError('PDF download nahi ho paya. Please dobara try karein.');
     } finally {
-      invoiceClone?.remove();
       setIsDownloading(false);
     }
   };

@@ -4,8 +4,82 @@ import Customer from '../models/Customer.js';
 import Setting from '../models/Setting.js';
 import Return from '../models/Return.js';
 import { tenantStore } from '../config/tenantContext.js';
+import puppeteer from 'puppeteer';
 
 const router = express.Router();
+let browserPromise;
+
+async function getBrowser() {
+  if (!browserPromise) {
+    const pending = puppeteer.launch({
+      headless: true,
+      args: ['--no-sandbox', '--disable-setuid-sandbox', '--disable-dev-shm-usage'],
+    });
+    browserPromise = pending;
+    try {
+      const browser = await pending;
+      browser.once('disconnected', () => {
+        if (browserPromise === pending) browserPromise = null;
+      });
+      return browser;
+    } catch (error) {
+      if (browserPromise === pending) browserPromise = null;
+      throw error;
+    }
+  }
+  return browserPromise;
+}
+
+router.get('/public/invoice/:token/pdf', async (req, res) => {
+  const inv = await Invoice.findOne({ publicToken: req.params.token, status: 'paid' })
+    .setOptions({ publicLookup: true })
+    .select('invoiceNo')
+    .lean();
+  if (!inv) return res.status(404).json({ message: 'Not found' });
+
+  const clientUrl = process.env.CLIENT_URL;
+  if (!clientUrl) return res.status(503).json({ message: 'PDF download is temporarily unavailable.' });
+
+  let page;
+  try {
+    const format = req.query.format === 'thermal' ? 'thermal' : 'a4';
+    const billUrl = new URL(`/bill/${encodeURIComponent(req.params.token)}`, clientUrl);
+    billUrl.searchParams.set('format', format);
+
+    const browser = await getBrowser();
+    page = await browser.newPage();
+    page.setDefaultNavigationTimeout(30000);
+    page.setDefaultTimeout(30000);
+    await page.setViewport({ width: format === 'thermal' ? 360 : 900, height: 1200, deviceScaleFactor: 1 });
+    await page.goto(billUrl.toString(), { waitUntil: 'networkidle0' });
+    await page.emulateMediaType('print');
+    await page.waitForFunction(() => {
+      const invoice = document.getElementById('invoice');
+      return invoice && invoice.getBoundingClientRect().height > 0;
+    });
+    await page.evaluate(async () => {
+      if (document.fonts?.ready) await document.fonts.ready;
+      await Promise.all([...document.images].map((img) => (
+        typeof img.decode === 'function' ? img.decode().catch(() => {}) : Promise.resolve()
+      )));
+    });
+
+    const pdf = await page.pdf({ printBackground: true, preferCSSPageSize: true, displayHeaderFooter: false });
+    if (!pdf?.byteLength) throw new Error('PDF render returned an empty file');
+    const filename = `${String(inv.invoiceNo || 'bill').replace(/[^a-zA-Z0-9._-]/g, '-')}.pdf`;
+    res.set({
+      'Content-Type': 'application/pdf',
+      'Content-Disposition': `attachment; filename="${filename}"`,
+      'Cache-Control': 'private, no-store',
+    });
+    return res.send(Buffer.from(pdf));
+  } catch (error) {
+    console.error('Public bill PDF render failed:', error.message);
+    return res.status(503).json({ message: 'PDF download is temporarily unavailable. Please try again.' });
+  } finally {
+    await page?.close().catch(() => {});
+  }
+});
 
 // Login nasnara route. Customer la purn bill dakhavto.
 router.get('/public/invoice/:token', async (req, res) => {
