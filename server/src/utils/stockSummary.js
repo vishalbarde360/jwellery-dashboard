@@ -16,12 +16,16 @@ export async function latestRates() {
 
 // Counts by status + valuation of what is available to sell. Cost is shown only to roles with cost.read.
 export async function stockSummary(role) {
-  const [byStatus, avail, rates] = await Promise.all([
+  const [byStatus, avail, artificial, rates] = await Promise.all([
     Item.aggregate([{ $group: { _id: '$status', count: { $sum: 1 } } }]),
     Item.aggregate([
-      { $match: { status: 'available' } },
+      { $match: { status: 'available', metal: { $ne: 'artificial' }, sku: { $not: /^ART-/i } } },
       { $group: { _id: { metal: '$metal', purity: '$purity' }, count: { $sum: 1 }, grossWeight: { $sum: '$grossWeight' }, netWeight: { $sum: '$netWeight' }, cost: { $sum: '$costPrice' } } },
       { $sort: { '_id.metal': 1, '_id.purity': 1 } },
+    ]),
+    Item.aggregate([
+      { $match: { status: 'available', $or: [{ metal: 'artificial' }, { sku: /^ART-/i }] } },
+      { $group: { _id: null, count: { $sum: 1 }, grossWeight: { $sum: '$grossWeight' }, netWeight: { $sum: '$netWeight' }, cost: { $sum: '$costPrice' } } },
     ]),
     latestRates(),
   ]);
@@ -35,6 +39,15 @@ export async function stockSummary(role) {
       ...(showCost ? { cost: r2(r.cost) } : {}),
     };
   });
+  if (artificial[0]) {
+    const r = artificial[0];
+    rows.push({
+      metal: 'artificial', purity: '', count: r.count,
+      grossWeight: r3(r.grossWeight), netWeight: r3(r.netWeight),
+      marketValue: null,
+      ...(showCost ? { cost: r2(r.cost) } : {}),
+    });
+  }
   return { byStatus: Object.fromEntries(byStatus.map((s) => [s._id, s.count])), rows, totalPieces: rows.reduce((t, r) => t + r.count, 0) };
 }
 

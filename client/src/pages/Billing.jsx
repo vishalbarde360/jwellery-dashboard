@@ -79,6 +79,12 @@ export default function Billing() {
   const wrapRef = useRef(null); // horizontal scroll wrapper of the items table
   const keyRef = useRef({ sig: '', key: '' }); // one key per distinct request, reused on retry
   const [codes, setCodes] = useState([]);
+  const [billMode, setBillMode] = useState(null); // metal (gold/silver) or artificial
+  const [includeArtificialGst, setIncludeArtificialGst] = useState(false);
+  const billModeRef = useRef(null);
+  const scannedModesRef = useRef(new Map());
+  const pendingCodesRef = useRef(new Set());
+  const [blockedItem, setBlockedItem] = useState(null);
   const [code, setCode] = useState('');
   const [discount, setDiscount] = useState('');
   const [discMode, setDiscMode] = useState('inr'); // inr | pct
@@ -126,14 +132,14 @@ export default function Billing() {
   useEffect(() => {
     if (!codes.length) { setQuote(null); return; }
     let live = true;
-    api.post('/invoices/preview', { barcodes: codes, discount: effDiscount, overrides: overrideList, lineEdits: editList, placeOfSupply: pos || undefined })
+    api.post('/invoices/preview', { barcodes: codes, discount: effDiscount, overrides: overrideList, lineEdits: editList, placeOfSupply: pos || undefined, includeArtificialGst })
       .then((r) => { if (live) { setQuote(r.data); setQuoteAt(timeNow()); setMsg(null); } })
       .catch((e) => { if (live) { setQuote(null); setMsg({ type: 'err', text: errMsg(e) }); } });
     return () => { live = false; };
-  }, [codes, effDiscount, overrides, edits, pos]); // eslint-disable-line
+  }, [codes, effDiscount, overrides, edits, pos, includeArtificialGst]); // eslint-disable-line
 
   useEffect(() => { if (quote && pays.length === 1) setPays([{ ...pays[0], amount: String(quote.grandTotal) }]); }, [quote?.grandTotal]); // eslint-disable-line
-  useEffect(() => { setConfirming(false); }, [codes, discount, discMode, overrides, edits, huids, pays, customer]);
+  useEffect(() => { setConfirming(false); }, [codes, discount, discMode, overrides, edits, huids, pays, customer, includeArtificialGst]);
 
   // When a line editor opens or closes, bring the table back to the left edge so the Item column is never cut off.
   useEffect(() => { if (wrapRef.current) wrapRef.current.scrollLeft = 0; }, [editing]);
@@ -149,9 +155,28 @@ export default function Billing() {
     const c = code.trim();
     if (!c) return;
     setCode('');
-    if (codes.includes(c)) return setMsg({ type: 'err', text: `${c} is already on this bill` });
-    try { await api.get(`/items/scan/${encodeURIComponent(c)}`); setCodes([...codes, c]); setMsg(null); if (can('price.override')) setAutoOpen(c); }
+    if (codes.includes(c) || scannedModesRef.current.has(c) || pendingCodesRef.current.has(c)) return setMsg({ type: 'err', text: `${c} is already on this bill` });
+    pendingCodesRef.current.add(c);
+    try {
+      const { data } = await api.get(`/items/scan/${encodeURIComponent(c)}`);
+      const incomingMode = data.item?.metal === 'artificial' || /^ART-/i.test(String(data.item?.sku || '')) ? 'artificial' : 'metal';
+      const existingMode = billModeRef.current;
+      if (existingMode && existingMode !== incomingMode) {
+        setMsg(null);
+        setBlockedItem({ existingMode, incomingMode, barcode: c });
+        return;
+      }
+      if (!existingMode) {
+        billModeRef.current = incomingMode;
+        setBillMode(incomingMode);
+      }
+      scannedModesRef.current.set(c, incomingMode);
+      setCodes((current) => (current.includes(c) ? current : [...current, c]));
+      setMsg(null);
+      if (can('price.override') && incomingMode !== 'artificial') setAutoOpen(c);
+    }
     catch (x) { setMsg({ type: 'err', text: errMsg(x) }); }
+    finally { pendingCodesRef.current.delete(c); }
     scanRef.current?.focus();
   };
 
@@ -195,6 +220,7 @@ export default function Billing() {
 
   // Figures for the summary tiles and breakdown, all worked out from the server's quote.
   const lines = quote?.lines || [];
+  const artificialBill = billMode === 'artificial';
   const sum = (f) => lines.reduce((s, l) => s + Number(f(l) || 0), 0);
   const metalTotal = sum((l) => l.price.metalValue);
   const makingTotal = sum((l) => Number(l.price.making || 0) + Number(l.price.wastage || 0));
@@ -208,6 +234,7 @@ export default function Billing() {
     const base = {
       name: l?.name || '',
       metal: l?.metal || '',
+      artificial: l?.metal === 'artificial' || billMode === 'artificial',
       purity: l?.purity || '',
       netWeight: String(l?.netWeight ?? ''),
       stoneWeight: String(r2(stoneW * 1000) / 1000),
@@ -231,7 +258,13 @@ export default function Billing() {
     const o = { ...overrides }; delete o[c]; setOverrides(o);
   };
   const dropCode = (c) => {
-    setCodes(codes.filter((x) => x !== c));
+    const remaining = codes.filter((x) => x !== c);
+    setCodes(remaining);
+    scannedModesRef.current.delete(c);
+    const nextMode = remaining.length ? scannedModesRef.current.get(remaining[0]) || null : null;
+    billModeRef.current = nextMode;
+    setBillMode(nextMode);
+    if (!nextMode) setIncludeArtificialGst(false);
     undoLine(c);
     const h = { ...huids }; delete h[c]; setHuids(h);
     if (editing === c) setEditing(null);
@@ -248,7 +281,7 @@ export default function Billing() {
   const save = async () => {
     const body = {
       barcodes: codes, discount: effDiscount, overrides: overrideList, lineEdits: editList, huids: huidList,
-      placeOfSupply: pos || undefined, customerId: customer?._id, remark: remark.trim() || undefined,
+      placeOfSupply: pos || undefined, customerId: customer?._id, remark: remark.trim() || undefined, includeArtificialGst,
       payments: pays.map((p) => ({ mode: p.mode, amount: Number(p.amount) })),
     };
     const sig = JSON.stringify(body);
@@ -280,7 +313,16 @@ export default function Billing() {
     w?.focus();
   };
 
-  const reset = () => { setRemark(''); setCodes([]); setDiscount(''); setDiscMode('inr'); setPos(''); setOverrides({}); setEdits({}); setHuids({}); setEditing(null); setAutoOpen(null); setCustomer(null); setPays([{ mode: 'cash', amount: '' }]); setDone(null); setMsg(null); setConfirming(false); keyRef.current = { sig: '', key: '' }; };
+  const clearTray = () => {
+    setCodes([]);
+    scannedModesRef.current.clear();
+    billModeRef.current = null;
+    setBillMode(null);
+    setIncludeArtificialGst(false);
+    setOverrides({}); setEdits({}); setHuids({}); setEditing(null); setAutoOpen(null);
+  };
+
+  const reset = () => { setRemark(''); setCodes([]); scannedModesRef.current.clear(); billModeRef.current = null; setBillMode(null); setIncludeArtificialGst(false); setBlockedItem(null); setDiscount(''); setDiscMode('inr'); setPos(''); setOverrides({}); setEdits({}); setHuids({}); setEditing(null); setAutoOpen(null); setCustomer(null); setPays([{ mode: 'cash', amount: '' }]); setDone(null); setMsg(null); setConfirming(false); keyRef.current = { sig: '', key: '' }; };
   const setPay = (i, patch) => setPays(pays.map((x, j) => (j === i ? { ...x, ...patch } : x)));
 
   // Keyboard friendly: F2 = scan field, F9 = review and save, Esc = back out of the confirmation.
@@ -288,7 +330,7 @@ export default function Billing() {
     const h = (e) => {
       if (e.key === 'F2') { e.preventDefault(); scanRef.current?.focus(); }
       else if (e.key === 'F9' && valid && !confirming) { e.preventDefault(); setConfirming(true); }
-      else if (e.key === 'Escape') setConfirming(false);
+      else if (e.key === 'Escape') { setConfirming(false); setBlockedItem(null); }
     };
     window.addEventListener('keydown', h);
     return () => window.removeEventListener('keydown', h);
@@ -319,6 +361,7 @@ export default function Billing() {
             <p className="text-xs font-semibold text-[#7a5a12]">{quote ? `Rates applied @ ${quoteAt}` : 'Rates are applied when the first piece is added'}</p>
           </div>
           <div className="flex flex-wrap gap-2 text-xs text-stone-500">
+            {billMode && <span className="rounded-full bg-[#f6ead0] px-2.5 py-1 font-bold text-[#7a5a12]">{billMode === 'artificial' ? 'Artificial bill' : 'Gold / Silver bill'}</span>}
             <span><span className={kbd}>F2</span> Focus scanner</span>
             <span><span className={kbd}>F9</span> Pay & print</span>
             <span><span className={kbd}>Esc</span> Back</span>
@@ -343,16 +386,16 @@ export default function Billing() {
           <div className="flex flex-wrap items-center gap-3 border-b border-[#f0e6d4] p-4">
             <h2 className="font-extrabold" style={{ color: MAROON }}>Billed Ornaments & Articles</h2>
             <span className="rounded-full bg-[#f6ead0] px-3 py-0.5 text-xs font-bold text-[#7a5a12]">{codes.length} piece{codes.length === 1 ? '' : 's'} in tray</span>
-            {codes.length > 0 && <button className={`${btnGhost} ml-auto`} onClick={() => { setCodes([]); setOverrides({}); setEdits({}); setHuids({}); setEditing(null); }}>Clear Tray</button>}
+            {codes.length > 0 && <button className={`${btnGhost} ml-auto`} onClick={clearTray}>Clear Tray</button>}
           </div>
 
           {!codes.length ? (
             <div className="p-8 text-center text-sm text-stone-500">No pieces yet. Scan the first tag to start the bill.</div>
           ) : (
             <div ref={wrapRef} className="overflow-x-auto">
-              <table className="w-full min-w-[760px] text-left text-sm">
+              <table className={`w-full ${artificialBill ? 'min-w-[500px]' : 'min-w-[760px]'} text-left text-sm`}>
                 <thead><tr className="border-b border-[#ece2d0] text-[11px] text-stone-500">
-                  {['Item', 'HUID', 'Stone / Enamel', 'Net wt (g)', 'Rate & making', 'Total taxable (₹)', 'Action'].map((h) => <th key={h} className="p-3 font-semibold">{h}</th>)}
+                  {['Item', 'HUID', ...(artificialBill ? [] : ['Stone / Enamel', 'Net wt (g)', 'Rate & making']), artificialBill && includeArtificialGst ? 'Total incl. GST (₹)' : 'Total taxable (₹)', 'Action'].map((h) => <th key={h} className="p-3 font-semibold">{h}</th>)}
                 </tr></thead>
                 <tbody>
                   {codes.map((c) => {
@@ -360,7 +403,8 @@ export default function Billing() {
                     const touched = !!(edits[c] || overrides[c]);
                     const h = huids[c] || '';
                     const st = editing === c && ed ? diffEd(ed) : null;
-                    const fieldsOk = ed && ed.name.trim() && ['netWeight', 'stoneWeight', 'stoneValue', 'makingValue', 'price'].every((k) => numOk(ed[k]));
+                    const editorArtificial = ed?.artificial || ed?.metal === 'artificial';
+                    const fieldsOk = ed && !editorArtificial && ed.name.trim() && ['netWeight', 'stoneWeight', 'stoneValue', 'makingValue', 'price'].every((k) => numOk(ed[k]));
                     const canApply = st && fieldsOk && (Object.keys(st.ch).length > 0 || st.priceChanged) && ed.reason.trim();
                     return (
                       <FragmentRow key={c}>
@@ -372,39 +416,39 @@ export default function Billing() {
                               onChange={(e) => setHuids({ ...huids, [c]: e.target.value.toUpperCase().replace(/[^A-Z0-9]/g, '') })} />
                             {h && !HUID_RE.test(h) && <div className="mt-1 text-[10px] font-semibold text-red-700">6 characters</div>}
                           </td>
-                          <td className="p-3">{l ? <><div className="font-semibold">{Math.max(Number(l.grossWeight) - Number(l.netWeight), 0).toFixed(3)} g</div><div className="text-xs text-stone-500">Stones {money(l.price.stones)}</div></> : '…'}</td>
-                          <td className="p-3">{l ? <><div className="font-bold">{Number(l.netWeight).toFixed(3)} g</div><div className="text-xs text-[#7a5a12]">Metal: {money(l.price.metalValue)}</div></> : '…'}</td>
-                          <td className="p-3">{l ? <><div className="font-bold">{money(Number(l.price.making || 0) + Number(l.price.wastage || 0))}</div><div className="text-xs text-stone-500">{l.ratePerGram ? `@ ${money(l.ratePerGram)}/g` : 'Fixed price'}{l.price.fixedPrice > 0 && ` + fixed ${money(l.price.fixedPrice)}`}</div></> : '…'}</td>
+                          {!artificialBill && <td className="p-3">{l ? <><div className="font-semibold">{Math.max(Number(l.grossWeight) - Number(l.netWeight), 0).toFixed(3)} g</div><div className="text-xs text-stone-500">Stones {money(l.price.stones)}</div></> : '…'}</td>}
+                          {!artificialBill && <td className="p-3">{l ? <><div className="font-bold">{Number(l.netWeight).toFixed(3)} g</div><div className="text-xs text-[#7a5a12]">Metal: {money(l.price.metalValue)}</div></> : '…'}</td>}
+                          {!artificialBill && <td className="p-3">{l ? <><div className="font-bold">{money(Number(l.price.making || 0) + Number(l.price.wastage || 0))}</div><div className="text-xs text-stone-500">{l.ratePerGram ? `@ ${money(l.ratePerGram)}/g` : 'Fixed price'}{l.price.fixedPrice > 0 && ` + fixed ${money(l.price.fixedPrice)}`}</div></> : '…'}</td>}
                           <td className="p-3 text-base font-extrabold" style={{ color: MAROON }}>{l ? money(l.price.total) : '…'}</td>
                           <td className="p-3"><div className="flex items-center gap-3 text-stone-500">
                             {can('price.override') && touched && <button className="text-xs font-semibold underline" onClick={() => undoLine(c)}>Undo edits</button>}
                             <button aria-label="Remove piece" title="Remove" className="hover:text-red-700" onClick={() => dropCode(c)}><Trash /></button>
                           </div></td>
                         </tr>
-                        {editing === c && ed && (
+                        {editing === c && ed && !editorArtificial && (
                           <tr className="border-b border-[#f3ebdc] bg-[#fbf1d8]/60"><td colSpan={7} className="p-0">
                             {/* Sticky wrapper: the editor stays inside the visible width even if the table is wider than its container. */}
                             <div className="sticky left-0 p-3" style={{ width: wrapRef.current?.clientWidth || undefined }}>
                               <div className="grid gap-3 md:grid-cols-4">
-                                <div className="md:col-span-2"><label className={lab} htmlFor="e-name">Item name</label><input id="e-name" className={input} value={ed.name} onChange={(e) => setEd({ ...ed, name: e.target.value })} /></div>
+                                {!editorArtificial && <div className="md:col-span-2"><label className={lab} htmlFor="e-name">Item name</label><input id="e-name" autoFocus className={input} value={ed.name} onChange={(e) => setEd({ ...ed, name: e.target.value })} /></div>}
                                 {ed.metal !== 'artificial' && (PURITY_OPTS[ed.metal] || ed.purity) && (
                                   <div><label className={lab} htmlFor="e-pu">Purity</label>
                                     <select id="e-pu" className={input} value={ed.purity} onChange={(e) => setEd({ ...ed, purity: e.target.value })}>
                                       {purityChoices(ed.metal, ed.base.purity).map(([v, t]) => <option key={v} value={v}>{t}</option>)}
                                     </select></div>
                                 )}
-                                <div><label className={lab} htmlFor="e-net">Net weight (g)</label><input id="e-net" className={input} inputMode="decimal" value={ed.netWeight} onChange={(e) => setEd({ ...ed, netWeight: e.target.value })} /></div>
-                                <div><label className={lab} htmlFor="e-sw">Stone weight (g)</label><input id="e-sw" className={input} inputMode="decimal" value={ed.stoneWeight} onChange={(e) => setEd({ ...ed, stoneWeight: e.target.value })} /></div>
-                                <div><label className={lab} htmlFor="e-sv">Stone value (₹)</label><input id="e-sv" className={input} inputMode="decimal" value={ed.stoneValue} onChange={(e) => setEd({ ...ed, stoneValue: e.target.value })} /></div>
-                                <div><label className={lab} htmlFor="e-mk">Making charge</label>
+                                {!editorArtificial && <div><label className={lab} htmlFor="e-net">Net weight (g)</label><input id="e-net" className={input} inputMode="decimal" value={ed.netWeight} onChange={(e) => setEd({ ...ed, netWeight: e.target.value })} /></div>}
+                                {!editorArtificial && <div><label className={lab} htmlFor="e-sw">Stone weight (g)</label><input id="e-sw" className={input} inputMode="decimal" value={ed.stoneWeight} onChange={(e) => setEd({ ...ed, stoneWeight: e.target.value })} /></div>}
+                                {!editorArtificial && <div><label className={lab} htmlFor="e-sv">Stone value (₹)</label><input id="e-sv" className={input} inputMode="decimal" value={ed.stoneValue} onChange={(e) => setEd({ ...ed, stoneValue: e.target.value })} /></div>}
+                                {!editorArtificial && <div><label className={lab} htmlFor="e-mk">Making charge</label>
                                   <div className="flex gap-1">
                                     <select aria-label="Making type" className={`${input} !w-28`} value={ed.makingType} onChange={(e) => setEd({ ...ed, makingType: e.target.value })}><option value="fixed">fixed ₹</option><option value="percent">percent</option><option value="per_gram">per gram</option></select>
                                     <input id="e-mk" className={input} inputMode="decimal" value={ed.makingValue} onChange={(e) => setEd({ ...ed, makingValue: e.target.value })} />
-                                  </div></div>
-                                <div><label className={lab} htmlFor="e-pr">Price before tax (₹)</label><input id="e-pr" className={input} inputMode="decimal" value={ed.price} onChange={(e) => setEd({ ...ed, price: e.target.value })} /></div>
+                                  </div></div>}
+                                {!editorArtificial && <div><label className={lab} htmlFor="e-pr">Price before tax (₹)</label><input id="e-pr" className={input} inputMode="decimal" value={ed.price} onChange={(e) => setEd({ ...ed, price: e.target.value })} /></div>}
                                 <div className="md:col-span-2"><label className={lab} htmlFor="e-rs">Reason (kept in the audit log)</label><input id="e-rs" className={input} value={ed.reason} onChange={(e) => setEd({ ...ed, reason: e.target.value })} /></div>
                               </div>
-                              <p className="mt-2 text-[11px] text-stone-500">Only the values you change are applied. If you change the weight or making, the price is worked out again. A price typed in "Price before tax" replaces the worked-out price.</p>
+                              {!editorArtificial && <p className="mt-2 text-[11px] text-stone-500">Only the values you change are applied. If you change the weight or making, the price is worked out again. A price typed in "Price before tax" replaces the worked-out price.</p>}
                               <div className="mt-3 flex gap-2">
                                 <button className={btnMain} style={{ background: MAROON }} disabled={!canApply} onClick={() => applyEditor(c)}>Apply</button>
                                 <button className={btnGhost} onClick={() => setEditing(null)}>Cancel</button>
@@ -419,6 +463,12 @@ export default function Billing() {
               </table>
             </div>
           )}
+        </div>
+
+        <div className={`${card} space-y-2 p-4`}>
+          <label className="font-extrabold" style={{ color: MAROON }} htmlFor="remark">Remark <span className="text-xs font-normal text-stone-500">(optional, prints on the bill)</span></label>
+          <textarea id="remark" rows={2} maxLength={300} className={input} placeholder="e.g. Size to be adjusted, deliver on Monday" value={remark} onChange={(e) => setRemark(e.target.value)} />
+          <div className="text-right text-[10px] text-stone-400">{remark.length}/300</div>
         </div>
       </div>
 
@@ -474,6 +524,13 @@ export default function Billing() {
           </div>
         )}
 
+        {artificialBill && (
+          <label className={`${card} flex cursor-pointer items-start gap-3 p-4 text-sm`}>
+            <input type="checkbox" className="mt-0.5 h-4 w-4 accent-[#4a1424]" checked={includeArtificialGst} onChange={(e) => setIncludeArtificialGst(e.target.checked)} />
+            <span><span className="block font-extrabold" style={{ color: MAROON }}>Include GST</span><span className="mt-0.5 block text-xs text-stone-500">Applies the shop GST rate set in Shop Setup to the selling price.</span></span>
+          </label>
+        )}
+
         <div className={`${card} space-y-2 p-4 text-sm`}>
           <div className="flex items-center justify-between"><h2 className="font-extrabold" style={{ color: MAROON }}>Billing Breakdown</h2><span className="text-[11px] text-stone-500">State code: {pos || 'shop state'}</span></div>
           <div className="flex justify-between"><span className="text-stone-600">Gross metal value</span><b>{money(metalTotal)}</b></div>
@@ -511,12 +568,6 @@ export default function Billing() {
             <div className="text-[11px] font-semibold opacity-80">Total net payable</div>
             <div className="text-3xl font-extrabold">{money(total)}</div>
           </div>
-        </div>
-
-        <div className={`${card} space-y-2 p-4`}>
-          <label className="font-extrabold" style={{ color: MAROON }} htmlFor="remark">Remark <span className="text-xs font-normal text-stone-500">(optional, prints on the bill)</span></label>
-          <textarea id="remark" rows={2} maxLength={300} className={input} placeholder="e.g. Size to be adjusted, deliver on Monday" value={remark} onChange={(e) => setRemark(e.target.value)} />
-          <div className="text-right text-[10px] text-stone-400">{remark.length}/300</div>
         </div>
 
         <div className={`${card} space-y-3 p-4`}>
@@ -558,6 +609,33 @@ export default function Billing() {
         )}
         <button className={`${btnGhost} w-full !py-2.5 !text-red-700`} onClick={reset}>Cancel bill</button>
       </aside>
+
+      {blockedItem && (
+        <div
+          className="fixed inset-0 z-[100] flex items-center justify-center bg-slate-950/55 p-4 backdrop-blur-sm"
+          onMouseDown={(event) => { if (event.target === event.currentTarget) { setBlockedItem(null); scanRef.current?.focus(); } }}
+        >
+          <section role="dialog" aria-modal="true" aria-labelledby="mixed-bill-title" className="w-full max-w-md overflow-hidden rounded-2xl border border-white/80 bg-white shadow-2xl">
+            <div className="border-b border-paper-line bg-gradient-to-br from-gold-soft/70 via-white to-paper/80 p-5">
+              <div className="mb-2 inline-flex h-10 w-10 items-center justify-center rounded-xl bg-ruby-soft text-ruby" aria-hidden="true">
+                <svg viewBox="0 0 24 24" fill="none" className="h-5 w-5" stroke="currentColor" strokeWidth="1.8" strokeLinecap="round" strokeLinejoin="round"><circle cx="12" cy="12" r="9" /><path d="M12 7.5v5m0 3.5h.01" /></svg>
+              </div>
+              <h2 id="mixed-bill-title" className="text-lg font-extrabold text-ink">This item cannot be added</h2>
+            </div>
+            <div className="space-y-4 p-5">
+              <p className="text-sm leading-6 text-slate-600">
+                {blockedItem.existingMode === 'artificial'
+                  ? 'This bill contains artificial jewellery. Gold or silver items cannot be added to it. Please create a separate bill for gold or silver jewellery.'
+                  : 'This bill contains gold or silver items. Artificial jewellery cannot be added to it. Please create a separate bill for artificial jewellery.'}
+              </p>
+              <p className="rounded-lg bg-paper px-3 py-2 text-xs font-semibold text-slate-500">Barcode: {blockedItem.barcode}</p>
+              <div className="flex justify-end">
+                <button type="button" autoFocus className="btn-primary !rounded-lg" onClick={() => { setBlockedItem(null); scanRef.current?.focus(); }}>Got it</button>
+              </div>
+            </div>
+          </section>
+        </div>
+      )}
     </div>
   );
 }

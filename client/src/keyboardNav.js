@@ -120,48 +120,60 @@ function singleBoxForm(el) {
   return boxes.length <= 1;
 }
 
-// After a dropdown choice made with the keyboard, move on to the next field.
+// While a native dropdown is open, leave its arrow keys to the browser.
 let pickingSelect = null;
 
-function onChange(e) {
-  const el = e.target;
-  if (el.tagName === 'SELECT' && pickingSelect === el) {
-    pickingSelect = null;
-    // let React apply the new value first, then move on
-    setTimeout(() => go(el, 'down'), 0);
-  }
-}
-
 function onKeyDown(e) {
-  if (e.defaultPrevented || e.isComposing || e.altKey || e.ctrlKey || e.metaKey || e.shiftKey) return;
+  if (e.defaultPrevented || e.isComposing) return;
   const key = e.key;
-  if (!['ArrowDown', 'ArrowUp', 'ArrowLeft', 'ArrowRight', 'Enter'].includes(key)) return;
-
   const el = document.activeElement;
   if (!el || el === document.body || !el.matches?.(FIELD_SELECTOR)) return;
   if (el.closest('[data-kbnav="off"]')) return;
+  if (pickingSelect && pickingSelect !== el) pickingSelect = null;
+  if (key === 'Escape' && pickingSelect === el) { pickingSelect = null; return; }
+  if (e.altKey || e.ctrlKey || e.metaKey || e.shiftKey) return;
+  if (!['ArrowDown', 'ArrowUp', 'ArrowLeft', 'ArrowRight', 'Enter'].includes(key)) return;
 
   const tag = el.tagName;
   const type = (el.getAttribute('type') || '').toLowerCase();
+
+  if (tag === 'SELECT' && pickingSelect === el && key.startsWith('Arrow')) return;
 
   // ── Enter ──
   if (key === 'Enter') {
     if (tag === 'BUTTON' || tag === 'TEXTAREA' || el.isContentEditable) return; // normal behaviour
     if (tag === 'SELECT') {
       e.preventDefault();
-      pickingSelect = el;
-      try { el.showPicker(); } catch { go(el, 'down'); } // older browsers: just move on
+      if (pickingSelect === el) {
+        pickingSelect = null;
+        go(el, 'down');
+      } else {
+        try {
+          if (typeof el.showPicker !== 'function') throw new Error('Select picker is unavailable');
+          el.showPicker();
+          pickingSelect = el;
+        } catch {
+          pickingSelect = el; // older browsers: use the select's native arrow selection
+        }
+      }
       return;
     }
     if (type === 'checkbox' || type === 'radio') { e.preventDefault(); el.click(); return; }
     if (type === 'submit' || type === 'button' || type === 'reset') return;
     if (singleBoxForm(el)) return; // scanner / search: Enter submits right away
     // Last field of a form: keep Enter = submit, as before.
-    const list = fieldsIn(containerOf(el));
-    const nextField = list.slice(list.indexOf(el) + 1).find((x) => x.tagName !== 'BUTTON');
-    if (!nextField) return;
-    e.preventDefault();
-    moveFocus(nextField);
+    const box = containerOf(el);
+    const list = fieldsIn(box);
+    const after = list.slice(list.indexOf(el) + 1);
+    const nextField = after.find((x) => x.tagName !== 'BUTTON');
+    if (nextField) {
+      e.preventDefault();
+      moveFocus(nextField);
+      return;
+    }
+    if (el.form || el.closest('form')) return; // preserve normal submit for the last field in a form
+    const action = after.find((x) => x.tagName === 'BUTTON');
+    if (action) { e.preventDefault(); moveFocus(action); }
     return;
   }
 
@@ -192,5 +204,7 @@ export function installKeyboardNav() {
   installed = true;
   // Bubble phase on document: a page that handles a key itself (and calls preventDefault) always wins.
   document.addEventListener('keydown', onKeyDown);
-  document.addEventListener('change', onChange, true);
+  document.addEventListener('focusin', (event) => {
+    if (pickingSelect && pickingSelect !== event.target) pickingSelect = null;
+  });
 }

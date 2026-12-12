@@ -15,13 +15,14 @@ export function attrLine(categories, category, attrs = {}) {
 }
 
 // The small 50 x 25 mm label. Used for printing AND for the preview while registering a product.
-export default function LabelCard({ shop, name, purity, netWeight, sku, barcode, category, attrs, categories }) {
+export default function LabelCard({ shop, name, purity, netWeight, sku, barcode, category, attrs, categories, artificial = false }) {
   const extra = attrLine(categories, category, attrs);
+  const details = [purity, ...(artificial ? [] : [`${netWeight} g`]), sku, extra].filter(Boolean).join(' · ');
   return (
     <div className="label flex h-[25mm] w-[50mm] flex-col justify-center overflow-hidden bg-white px-[2mm] text-[8px] leading-tight text-black">
       <div className="truncate font-bold">{shop}</div>
       <div className="truncate">{name}</div>
-      <div className="truncate">{purity} · {netWeight} g{sku ? ` · ${sku}` : ''}{extra ? ` · ${extra}` : ''}</div>
+      <div className="truncate">{details}</div>
       <Barcode value={barcode} />
     </div>
   );

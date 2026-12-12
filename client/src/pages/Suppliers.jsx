@@ -116,7 +116,7 @@ export default function Suppliers() {
             <h2 className="font-extrabold text-ink">Edit supplier</h2>
             <button type="button" className="btn-ghost !py-1" onClick={() => setEditing(null)} disabled={busy}>Cancel</button>
           </div>
-          <div><label className="label" htmlFor="supplier-name">Supplier name</label><input id="supplier-name" required className="input" value={editing.name} onChange={(e) => setEditing({ ...editing, name: e.target.value })} /></div>
+          <div><label className="label" htmlFor="supplier-name">Supplier name</label><input id="supplier-name" autoFocus required className="input" value={editing.name} onChange={(e) => setEditing({ ...editing, name: e.target.value })} /></div>
           <div><label className="label" htmlFor="supplier-phone">Contact number</label><input id="supplier-phone" inputMode="tel" maxLength={10} className="input" placeholder="10-digit mobile number" value={editing.phone} onChange={(e) => setEditing({ ...editing, phone: e.target.value.replace(/\D/g, '') })} /></div>
           <div><label className="label" htmlFor="supplier-gstin">GSTIN</label><input id="supplier-gstin" maxLength={15} className="input uppercase" value={editing.gstin} onChange={(e) => setEditing({ ...editing, gstin: e.target.value.toUpperCase() })} /></div>
           <div><label className="label" htmlFor="supplier-address">Address</label><textarea id="supplier-address" rows={2} className="input" value={editing.address} onChange={(e) => setEditing({ ...editing, address: e.target.value })} /></div>

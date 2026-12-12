@@ -9,6 +9,7 @@ import { nextNumber } from '../utils/counter.js';
 import { runInTransaction } from '../utils/tx.js';
 import { HttpError } from '../utils/errors.js';
 import { duplicateField, nextSku } from '../utils/sku.js';
+import { round2 } from '../utils/pricing.js';
 
 const router = Router();
 router.use(protect);
@@ -66,24 +67,36 @@ router.post('/', need('purchases.draft'), async (req, res) => {
     const purity = metal === 'artificial' ? '' : String(l.purity || '').trim();
     if (metal !== 'artificial' && !purity) throw new HttpError(400, `${at}: choose the purity`);
 
-    const gross = Number(l.grossWeight);
-    const net = Number(l.netWeight);
-    if (!(gross > 0)) throw new HttpError(400, `${at}: enter the actual weight`);
-    if (!(net > 0)) throw new HttpError(400, `${at}: enter the net weight`);
-    if (net > gross) throw new HttpError(400, `${at}: net weight cannot be more than the actual weight`);
-    // Stone weight is what is left between actual and net. If it was typed, it must agree.
-    const typedStone = num(l.stoneWeight, 0);
-    const stone = Math.round((gross - net) * 1000) / 1000;
-    if (typedStone > 0 && Math.abs(typedStone - stone) > WEIGHT_TOLERANCE) throw new HttpError(400, `${at}: net weight + stone weight must equal the actual weight`);
+    let gross = 0; let net = 0; let stone = 0;
+    if (metal !== 'artificial') {
+      gross = Number(l.grossWeight);
+      net = Number(l.netWeight);
+      if (!(gross > 0)) throw new HttpError(400, `${at}: enter the actual weight`);
+      if (!(net > 0)) throw new HttpError(400, `${at}: enter the net weight`);
+      if (net > gross) throw new HttpError(400, `${at}: net weight cannot be more than the actual weight`);
+      // Stone weight is what is left between actual and net. If it was typed, it must agree.
+      const typedStone = num(l.stoneWeight, 0);
+      stone = Math.round((gross - net) * 1000) / 1000;
+      if (typedStone > 0 && Math.abs(typedStone - stone) > WEIGHT_TOLERANCE) throw new HttpError(400, `${at}: net weight + stone weight must equal the actual weight`);
+    }
 
     const quantity = Number(l.quantity);
     if (!Number.isInteger(quantity) || quantity < 1 || quantity > MAX_QTY) throw new HttpError(400, `${at}: quantity must be a whole number from 1 to ${MAX_QTY}`);
-    const costPrice = num(l.costPrice, 0);
-    if (!(costPrice >= 0)) throw new HttpError(400, `${at}: enter the cost`);
-    const sellingPrice = metal === 'artificial' ? Number(l.sellingPrice) : undefined;
-    if (metal === 'artificial' && !(Number.isFinite(sellingPrice) && sellingPrice > 0)) throw new HttpError(400, `${at}: enter a selling price above 0`);
+    const purchaseUnit = metal === 'artificial' ? String(l.purchaseUnit || 'piece').toLowerCase() : undefined;
+    if (metal === 'artificial' && !['piece', 'kg'].includes(purchaseUnit)) throw new HttpError(400, `${at}: choose Piece or Kg as the buying unit`);
+    // A Kg purchase records a total lot cost, split across the received item count.
+    // Selling price is always entered and stored per item.
+    const unitDivisor = purchaseUnit === 'kg' ? quantity : 1;
+    const enteredCostPrice = num(l.costPrice, 0);
+    if (!(enteredCostPrice >= 0)) throw new HttpError(400, `${at}: enter the cost`);
+    const costPrice = enteredCostPrice / unitDivisor;
+    const enteredSellingPrice = metal === 'artificial' ? Number(l.sellingPrice) : undefined;
+    if (metal === 'artificial' && !(Number.isFinite(enteredSellingPrice) && enteredSellingPrice > 0)) throw new HttpError(400, `${at}: enter a selling price above 0`);
+    const sellingPrice = metal === 'artificial' ? enteredSellingPrice : undefined;
+    const gstPercent = metal === 'artificial' ? Number(l.gstPercent) : undefined;
+    if (metal === 'artificial' && !(Number.isFinite(gstPercent) && gstPercent >= 0 && gstPercent <= 100)) throw new HttpError(400, `${at}: enter a GST percentage from 0 to 100`);
 
-    return { metal, category, name, purity, grossWeight: gross, netWeight: net, stoneWeight: stone, costPrice, sellingPrice, quantity };
+    return { metal, category, name, purity, grossWeight: gross, netWeight: net, stoneWeight: stone, costPrice, sellingPrice, gstPercent, purchaseUnit, quantity };
   });
 
   const purchaseNo = await nextNumber('purchase', 'PUR');
@@ -194,13 +207,27 @@ router.post('/:id/confirm', need('stock.receive'), async (req, res, next) => {
             }
 
             for (const x of mine) {
-              const gross = num(x.grossWeight, Number(line.grossWeight));
-              const stone = num(x.stoneWeight, Number(line.stoneWeight) || 0);
-              const net = num(x.netWeight, line.netWeight ?? gross - stone);
-              if (!(gross > 0) || !(net > 0) || stone < 0 || net > gross) throw new HttpError(400, `Check the weights for ${line.name}`);
-              if (Math.abs(net + stone - gross) > WEIGHT_TOLERANCE) throw new HttpError(400, `${line.name}: net weight + stone weight must equal the actual weight`);
-              const cost = num(x.costPrice, Number(line.costPrice)) || 0;
+              const gross = metal === 'artificial' ? 0 : num(x.grossWeight, Number(line.grossWeight));
+              const stone = metal === 'artificial' ? 0 : num(x.stoneWeight, Number(line.stoneWeight) || 0);
+              const net = metal === 'artificial' ? 0 : num(x.netWeight, line.netWeight ?? gross - stone);
+              if (metal !== 'artificial') {
+                if (!(gross > 0) || !(net > 0) || stone < 0 || net > gross) throw new HttpError(400, `Check the weights for ${line.name}`);
+                if (Math.abs(net + stone - gross) > WEIGHT_TOLERANCE) throw new HttpError(400, `${line.name}: net weight + stone weight must equal the actual weight`);
+              }
+              const costBeforeGst = num(x.costPrice, Number(line.costPrice));
+              if (!Number.isFinite(costBeforeGst) || costBeforeGst < 0) throw new HttpError(400, `Enter a valid purchase cost for ${line.name}`);
+              const purchaseGstPercent = metal === 'artificial' ? Number(line.gstPercent ?? 0) : 0;
+              if (metal === 'artificial' && (!Number.isFinite(purchaseGstPercent) || purchaseGstPercent < 0 || purchaseGstPercent > 100)) {
+                throw new HttpError(400, `Purchase GST for ${line.name} must be from 0 to 100`);
+              }
+              const cost = metal === 'artificial'
+                ? costBeforeGst * (100 + purchaseGstPercent) / 100
+                : costBeforeGst;
+              if (!Number.isFinite(cost)) throw new HttpError(400, `Purchase cost for ${line.name} is not valid`);
               const barcode = String(x.barcode).trim();
+              const artificialSellingPrice = product.metal === 'artificial'
+                ? Number(line.sellingPrice)
+                : undefined;
 
               const [item] = await Item.create(
                 [{
@@ -209,7 +236,7 @@ router.post('/:id/confirm', need('stock.receive'), async (req, res, next) => {
                   metal: product.metal, purity: product.metal === 'artificial' ? '' : product.purity, hsn: product.hsn,
                   grossWeight: gross, stoneWeight: stone, netWeight: net,
                   stoneValue: num(x.stoneValue, Number(line.stoneValue)) || 0, costPrice: cost,
-                  ...(product.metal === 'artificial' ? { sellingPrice: line.sellingPrice, fixedPrice: line.sellingPrice } : {}),
+                  ...(product.metal === 'artificial' ? { sellingPrice: artificialSellingPrice, fixedPrice: artificialSellingPrice, purchaseUnit: line.purchaseUnit || 'piece' } : {}),
                   priceMethod: product.metal === 'artificial' ? 'fixed' : product.defaultPriceMethod || 'weight',
                   wastagePercent: product.defaultWastagePercent, makingType: product.defaultMakingType, makingValue: product.defaultMakingValue,
                   branch: req.user.branch, status: 'available',
@@ -225,7 +252,7 @@ router.post('/:id/confirm', need('stock.receive'), async (req, res, next) => {
           p.status = 'confirmed';
           p.confirmedBy = req.user._id;
           p.confirmedAt = new Date();
-          p.totalCost = total;
+          p.totalCost = round2(total);
           await p.save({ session });
           return p;
         });

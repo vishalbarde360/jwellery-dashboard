@@ -1,4 +1,5 @@
 import mongoose from 'mongoose';
+import { round2 } from '../utils/pricing.js';
 
 // A draft purchase NEVER adds stock. Only a confirmed goods receipt does.
 
@@ -28,8 +29,10 @@ const line = new mongoose.Schema({
   grossWeight: { type: Number, required: true, min: 0 }, // "actual weight"
   stoneWeight: { type: Number, default: 0, min: 0 },
   stoneValue: { type: Number, default: 0, min: 0 }, // no longer typed in the form; kept so old data stays readable
-  costPrice: { type: Number, default: 0, min: 0 }, // per piece
-  sellingPrice: { type: Number, min: 0 }, // per-piece selling price for artificial jewellery, before GST
+  costPrice: { type: Number, default: 0, min: 0 }, // per piece, before purchase GST
+  sellingPrice: { type: Number, min: 0 }, // manually entered per-item selling price for artificial jewellery
+  gstPercent: { type: Number, min: 0, max: 100 }, // artificial jewellery GST on purchase cost
+  purchaseUnit: { type: String, enum: ['piece', 'kg'] }, // how artificial jewellery was bought
   quantity: { type: Number, default: 1, min: 1, validate: { validator: Number.isInteger, message: 'Quantity must be a whole number' } },
   pieces: [piece], // filled when the goods are checked and received
   barcode: String, // legacy: old purchases had one piece per line
@@ -65,11 +68,16 @@ s.pre('validate', function checkNew(next) {
     if (!l.name) this.invalidate(`${at}.name`, 'Enter the product name');
     if (l.metal && l.metal !== 'artificial' && !l.purity) this.invalidate(`${at}.purity`, 'Choose the purity');
     if (l.metal === 'artificial' && !(Number.isFinite(l.sellingPrice) && l.sellingPrice > 0)) this.invalidate(`${at}.sellingPrice`, 'Enter an artificial jewellery selling price above 0');
+    if (l.metal === 'artificial' && !(Number.isFinite(l.gstPercent) && l.gstPercent >= 0 && l.gstPercent <= 100)) this.invalidate(`${at}.gstPercent`, 'Enter a GST percentage from 0 to 100');
     if (l.netWeight === undefined || l.netWeight === null) this.invalidate(`${at}.netWeight`, 'Enter the net weight');
     else if (l.netWeight > l.grossWeight) this.invalidate(`${at}.netWeight`, 'Net weight cannot be more than the actual weight');
   });
   // The server works out the total. It never trusts a number sent by the browser.
-  this.totalCost = this.lines.reduce((t, l) => t + (l.costPrice || 0) * (l.quantity || 1), 0);
+  this.totalCost = round2(this.lines.reduce((total, l) => {
+    const baseCost = (l.costPrice || 0) * (l.quantity || 1);
+    const purchaseGst = l.metal === 'artificial' ? round2(baseCost * (l.gstPercent || 0) / 100) : 0;
+    return total + baseCost + purchaseGst;
+  }, 0));
   next();
 });
 

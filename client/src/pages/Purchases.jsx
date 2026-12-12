@@ -13,8 +13,9 @@ const PURITY_OPTS = {
 };
 const DEFAULT_PURITY = { gold: '22K', silver: '925', artificial: '' };
 const MAX_QTY = 500;
+const round2 = (value) => Math.round((Number(value) + Number.EPSILON) * 100) / 100;
 
-const blankLine = () => ({ metal: 'gold', category: 'ring', name: '', purity: DEFAULT_PURITY.gold, grossWeight: '', stoneWeight: '', costPrice: '', sellingPrice: '', quantity: '1' });
+const blankLine = () => ({ metal: 'gold', category: 'ring', name: '', purity: DEFAULT_PURITY.gold, grossWeight: '', stoneWeight: '', costPrice: '', sellingPrice: '', gstPercent: '', purchaseUnit: 'piece', quantity: '1' });
 const blankSup = { name: '', phone: '', gstin: '', address: '' };
 // Local date (not UTC), so the date is right in India before 5:30 am too.
 const today = () => { const d = new Date(); return new Date(d.getTime() - d.getTimezoneOffset() * 60000).toISOString().slice(0, 10); };
@@ -63,7 +64,20 @@ export default function Purchases() {
     return suppliers.filter((s) => `${s.name || ''} ${supPhone(s)} ${s.address || ''}`.toLowerCase().includes(q));
   }, [suppliers, supQ]);
 
-  const draftTotal = lines.reduce((t, l) => t + (Number(l.costPrice) || 0) * (parseInt(l.quantity, 10) || 0), 0);
+  const draftTotal = round2(lines.reduce((t, l) => {
+    const cost = Number(l.costPrice) || 0;
+    const quantity = parseInt(l.quantity, 10) || 0;
+    const baseTotal = cost * (l.metal === 'artificial' && l.purchaseUnit === 'kg' ? 1 : quantity);
+    const gst = l.metal === 'artificial' ? round2(baseTotal * (Number(l.gstPercent) || 0) / 100) : 0;
+    return t + baseTotal + gst;
+  }, 0));
+  const draftArtificialSellingTotal = round2(lines.reduce((t, l) => {
+    if (l.metal !== 'artificial' || l.sellingPrice === '') return t;
+    const sellingPrice = Number(l.sellingPrice);
+    const quantity = parseInt(l.quantity, 10) || 0;
+    if (!Number.isFinite(sellingPrice) || sellingPrice < 0) return t;
+    return t + sellingPrice * quantity;
+  }, 0));
 
   /* ───── Supplier ───── */
   const addSupplier = async (e) => {
@@ -101,9 +115,10 @@ export default function Purchases() {
       if (!l.name.trim()) return `${at}: enter the product name.`;
       if (l.metal !== 'artificial' && !l.category) return `${at}: choose the product type.`;
       if (l.metal !== 'artificial' && !l.purity) return `${at}: choose the purity.`;
-      if (!(gross > 0)) return `${at}: enter the gross weight.`;
-      if (stone < 0 || stone >= gross) return `${at}: stone weight must be less than the gross weight.`;
+      if (l.metal !== 'artificial' && !(gross > 0)) return `${at}: enter the gross weight.`;
+      if (l.metal !== 'artificial' && (stone < 0 || stone >= gross)) return `${at}: stone weight must be less than the gross weight.`;
       if (l.metal === 'artificial' && !(Number.isFinite(Number(l.sellingPrice)) && Number(l.sellingPrice) > 0)) return `${at}: enter a selling price above 0.`;
+      if (l.metal === 'artificial' && (l.gstPercent === '' || !Number.isFinite(Number(l.gstPercent)) || Number(l.gstPercent) < 0 || Number(l.gstPercent) > 100)) return `${at}: enter a GST percentage from 0 to 100.`;
       if (!Number.isInteger(q) || q < 1 || q > MAX_QTY) return `${at}: quantity must be a whole number from 1 to ${MAX_QTY}.`;
       if (l.costPrice !== '' && !(Number(l.costPrice) >= 0)) return `${at}: enter a valid cost.`;
     }
@@ -123,11 +138,11 @@ export default function Purchases() {
         ...(l.metal !== 'artificial' ? { category: l.category } : {}),
         name: l.name.trim(),
         purity: l.metal === 'artificial' ? '' : l.purity,
-        grossWeight: Number(l.grossWeight),
-        stoneWeight: Number(l.stoneWeight) || 0,
-        netWeight: Number(netOf(l.grossWeight, l.stoneWeight)),
+        grossWeight: l.metal === 'artificial' ? 0 : Number(l.grossWeight),
+        stoneWeight: l.metal === 'artificial' ? 0 : Number(l.stoneWeight) || 0,
+        netWeight: l.metal === 'artificial' ? 0 : Number(netOf(l.grossWeight, l.stoneWeight)),
         costPrice: l.costPrice === '' ? 0 : Number(l.costPrice),
-        ...(l.metal === 'artificial' ? { sellingPrice: Number(l.sellingPrice) } : {}),
+        ...(l.metal === 'artificial' ? { sellingPrice: Number(l.sellingPrice), gstPercent: Number(l.gstPercent), purchaseUnit: l.purchaseUnit } : {}),
         quantity: Number(l.quantity),
       }));
       await api.post('/purchases', { supplierId, invoiceNo: invoiceNo.trim(), purchaseDate, lines: body });
@@ -148,11 +163,12 @@ export default function Purchases() {
     // A line with quantity 3 becomes 3 rows, each needing its own barcode.
     const rows = [];
     p.lines.forEach((l) => {
+      const artificial = l.metal === 'artificial';
       const stone = l.stoneWeight ?? (l.netWeight != null ? Math.round((Number(l.grossWeight) - Number(l.netWeight)) * 1000) / 1000 : 0);
       for (let n = 0; n < qtyOf(l); n += 1) {
         rows.push({
           key: `${l._id}-${n}`, lineId: l._id, label: `${l.name || 'Piece'}${l.purity ? ` ${l.purity}` : ''}${qtyOf(l) > 1 ? ` (${n + 1}/${qtyOf(l)})` : ''}`,
-          barcode: '', grossWeight: String(l.grossWeight ?? ''), stoneWeight: String(stone || 0), costPrice: String(l.costPrice ?? 0),
+          artificial, barcode: '', grossWeight: String(l.grossWeight ?? ''), stoneWeight: String(stone || 0), costPrice: String(l.costPrice ?? 0),
         });
       }
     });
@@ -175,7 +191,7 @@ export default function Purchases() {
     if (codes.some((c) => !c)) return setMsg({ type: 'err', text: 'Every piece needs a barcode. Use "Generate barcodes" or type them.' });
     if (new Set(codes).size !== codes.length) return setMsg({ type: 'err', text: 'Two pieces have the same barcode.' });
     for (const x of pieces) {
-      if (!netOf(x.grossWeight, x.stoneWeight)) return setMsg({ type: 'err', text: `Check the weights for ${x.label}: stone weight must be less than the gross weight.` });
+      if (!x.artificial && !netOf(x.grossWeight, x.stoneWeight)) return setMsg({ type: 'err', text: `Check the weights for ${x.label}: stone weight must be less than the gross weight.` });
     }
     setBusy(true);
     try {
@@ -183,9 +199,11 @@ export default function Purchases() {
         pieces: pieces.map((x) => ({
           lineId: x.lineId,
           barcode: x.barcode.trim(),
-          grossWeight: Number(x.grossWeight),
-          stoneWeight: Number(x.stoneWeight) || 0,
-          netWeight: Number(netOf(x.grossWeight, x.stoneWeight)),
+          ...(x.artificial ? { grossWeight: 0, stoneWeight: 0, netWeight: 0 } : {
+            grossWeight: Number(x.grossWeight),
+            stoneWeight: Number(x.stoneWeight) || 0,
+            netWeight: Number(netOf(x.grossWeight, x.stoneWeight)),
+          }),
           costPrice: x.costPrice === '' ? 0 : Number(x.costPrice),
         })),
       });
@@ -206,22 +224,24 @@ export default function Purchases() {
         <section className="card space-y-3 p-4">
           <h2 className="font-extrabold text-ink">Check goods for {checking.purchaseNo}</h2>
           <p className="text-sm text-slate-600">
-            Weigh each piece, give it its own barcode, then confirm. All {pieces.length} piece(s) enter stock together. Net weight = gross weight − stone weight (worked out automatically).
+            Check each piece and give it its own barcode, then confirm. All {pieces.length} piece(s) enter stock together.
           </p>
           <p className="rounded-lg border border-gold/25 bg-gold-soft/40 px-3 py-2 text-xs font-medium text-gold-deep">Gold and silver SKUs are reused or assigned when the receipt is confirmed. Artificial purchase items do not get an SKU.</p>
           {pieces.map((x, i) => (
-            <div key={x.key} className="grid gap-2 border-b border-paper-line pb-3 md:grid-cols-6 md:items-end">
+            <div key={x.key} className={`grid gap-2 border-b border-paper-line pb-3 md:items-end ${x.artificial ? 'md:grid-cols-3' : 'md:grid-cols-6'}`}>
               <div className="font-semibold md:pb-2">{x.label}</div>
               <div><label className="label">Barcode</label>
                 <input className="input" value={x.barcode} onChange={(e) => setPiece(i, 'barcode', e.target.value)} /></div>
-              <div><label className="label">Gross weight g</label>
-                <input className="input" inputMode="decimal" value={x.grossWeight} onChange={(e) => setPiece(i, 'grossWeight', e.target.value)} /></div>
-              <div><label className="label">Stone weight g</label>
-                <input className="input" inputMode="decimal" placeholder="0" value={x.stoneWeight} onChange={(e) => setPiece(i, 'stoneWeight', e.target.value)} /></div>
-              <div><label className="label">Net weight g (auto)</label>
-                <input className="input bg-paper-line/30 font-semibold" readOnly tabIndex={-1} value={netOf(x.grossWeight, x.stoneWeight)} /></div>
-              <div><label className="label">Cost ₹</label>
-                <input className="input" inputMode="decimal" value={x.costPrice} onChange={(e) => setPiece(i, 'costPrice', e.target.value)} /></div>
+              {!x.artificial && <>
+                <div><label className="label">Gross weight g</label>
+                  <input className="input" inputMode="decimal" value={x.grossWeight} onChange={(e) => setPiece(i, 'grossWeight', e.target.value)} /></div>
+                <div><label className="label">Stone weight g</label>
+                  <input className="input" inputMode="decimal" placeholder="0" value={x.stoneWeight} onChange={(e) => setPiece(i, 'stoneWeight', e.target.value)} /></div>
+                <div><label className="label">Net weight g (auto)</label>
+                  <input className="input bg-paper-line/30 font-semibold" readOnly tabIndex={-1} value={netOf(x.grossWeight, x.stoneWeight)} /></div>
+              </>}
+              <div><label className="label">{x.artificial ? 'Purchase cost before GST ₹' : 'Cost ₹'}</label>
+                <input className="input" type="number" min="0" step="0.01" inputMode="decimal" value={x.costPrice} onChange={(e) => setPiece(i, 'costPrice', e.target.value)} /></div>
             </div>
           ))}
           <div className="flex flex-wrap gap-2">
@@ -295,6 +315,15 @@ export default function Purchases() {
 
             {lines.map((l, i) => {
               const artificial = l.metal === 'artificial';
+              const quantity = Math.max(parseInt(l.quantity, 10) || 0, 0);
+              const perItemDivisor = artificial && l.purchaseUnit === 'kg' ? Math.max(quantity, 1) : 1;
+              const purchasePrice = Number(l.costPrice) || 0;
+              const purchasePricePerItem = purchasePrice / perItemDivisor;
+              const purchaseBaseTotal = purchasePrice * (artificial && l.purchaseUnit === 'kg' ? 1 : quantity);
+              const gstPercent = Number(l.gstPercent) || 0;
+              const gstAmount = round2(purchaseBaseTotal * gstPercent / 100);
+              const purchaseTotalWithGst = purchaseBaseTotal + gstAmount;
+              const purchaseCostPerItemWithGst = purchaseTotalWithGst / Math.max(quantity, 1);
               return (
                 <div key={i} className="space-y-2 rounded-lg border border-paper-line p-3">
                   <div className="flex items-center justify-between">
@@ -306,8 +335,13 @@ export default function Purchases() {
                       <select className="input" value={l.metal} onChange={(e) => setLine(i, 'metal', e.target.value)}>
                         {METALS.map(([k, t]) => <option key={k} value={k}>{t}</option>)}
                       </select></div>
-                    <div className={artificial ? 'md:col-span-4' : 'md:col-span-2'}><label className="label">Product name</label>
+                    <div className={artificial ? 'md:col-span-3' : 'md:col-span-2'}><label className="label">Product name</label>
                       <input required className="input" list="product-names" placeholder="e.g. Ladies ring" value={l.name} onChange={(e) => setLine(i, 'name', e.target.value)} /></div>
+                    {artificial && <div><label className="label">Buying unit</label>
+                      <select className="input" value={l.purchaseUnit} onChange={(e) => setLine(i, 'purchaseUnit', e.target.value)}>
+                        <option value="piece">Piece</option>
+                        <option value="kg">Kg</option>
+                      </select></div>}
                     {l.metal !== 'artificial' && <div><label className="label">Product type</label>
                       <select required className="input" value={l.category} onChange={(e) => setLine(i, 'category', e.target.value)}>
                         {productTypesForMetal(l.metal).map((type) => <option key={type.key} value={type.key}>{type.label}</option>)}
@@ -318,17 +352,22 @@ export default function Purchases() {
                       </select>
                     </div>}
                   </div>
-                  <div className="grid gap-2 md:grid-cols-5">
-                    <div><label className="label">Gross weight g</label>
-                      <input required className="input" inputMode="decimal" value={l.grossWeight} onChange={(e) => setLine(i, 'grossWeight', e.target.value)} /></div>
-                    <div><label className="label">Stone weight g</label>
-                      <input className="input" inputMode="decimal" placeholder="0" value={l.stoneWeight} onChange={(e) => setLine(i, 'stoneWeight', e.target.value)} /></div>
+                  <div className={`grid gap-2 ${artificial ? 'md:grid-cols-2 xl:grid-cols-5' : 'md:grid-cols-5'}`}>
                     {artificial ? <>
-                      <div><label className="label">Purchase price ₹</label>
-                        <input className="input" inputMode="decimal" value={l.costPrice} onChange={(e) => setLine(i, 'costPrice', e.target.value)} /></div>
-                      <div><label className="label">Selling price before GST ₹</label>
-                        <input required className="input" inputMode="decimal" value={l.sellingPrice} onChange={(e) => setLine(i, 'sellingPrice', e.target.value)} /></div>
+                      <div><label className="label">{l.purchaseUnit === 'kg' ? 'Purchase price for batch ₹' : 'Purchase price ₹'}</label>
+                        <input className="input" inputMode="decimal" value={l.costPrice} onChange={(e) => setLine(i, 'costPrice', e.target.value)} />
+                        {l.purchaseUnit === 'kg' && <p className="mt-1 text-xs text-slate-500">Per item before GST: {money(purchasePricePerItem)}</p>}</div>
+                      <div><label className="label">{l.purchaseUnit === 'kg' ? 'Selling price per item ₹' : 'Selling price ₹'}</label>
+                        <input required className="input" inputMode="decimal" value={l.sellingPrice} onChange={(e) => setLine(i, 'sellingPrice', e.target.value)} />
+                      </div>
+                      <div className="md:col-span-2 xl:col-span-2"><label className="label">Supplier GST %</label>
+                        <input required type="number" min="0" max="100" step="0.01" className="input" inputMode="decimal" value={l.gstPercent} onChange={(e) => setLine(i, 'gstPercent', e.target.value)} />
+                        <p className="mt-1 text-xs text-slate-500 xl:whitespace-nowrap">Supplier GST {money(gstAmount)} · Purchase total {money(purchaseTotalWithGst)} · Per item incl. GST {money(purchaseCostPerItemWithGst)}</p><p className="mt-1 text-xs text-slate-500">This supplier GST is included in purchase cost. Sales GST uses the shop rate in Shop Setup.</p></div>
                     </> : <>
+                      <div><label className="label">Gross weight g</label>
+                        <input required className="input" inputMode="decimal" value={l.grossWeight} onChange={(e) => setLine(i, 'grossWeight', e.target.value)} /></div>
+                      <div><label className="label">Stone weight g</label>
+                        <input className="input" inputMode="decimal" placeholder="0" value={l.stoneWeight} onChange={(e) => setLine(i, 'stoneWeight', e.target.value)} /></div>
                       <div><label className="label">Net weight g (auto)</label>
                         <input className="input bg-paper-line/30 font-semibold" readOnly tabIndex={-1} value={netOf(l.grossWeight, l.stoneWeight)} /></div>
                       <div><label className="label">Purchase price ₹</label>
@@ -346,7 +385,10 @@ export default function Purchases() {
                 <button type="button" className="btn-ghost" onClick={() => setLines([...lines, blankLine()])}>Add another piece</button>
                 <button className="btn-primary" disabled={busy}>{busy ? 'Saving…' : 'Save draft'}</button>
               </div>
-              <div className="text-sm text-slate-600">Total cost: <span className="font-bold text-ink">{money(draftTotal)}</span></div>
+              <div className="flex flex-wrap items-center justify-end gap-x-5 gap-y-1 text-sm text-slate-600">
+                <div>Total purchase cost: <span className="font-bold text-ink">{money(draftTotal)}</span></div>
+                {lines.some((l) => l.metal === 'artificial') && <div>Total selling price: <span className="font-bold text-ink">{money(draftArtificialSellingTotal)}</span></div>}
+              </div>
             </div>
           </form>
         </>

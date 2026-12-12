@@ -12,7 +12,8 @@ const GAP = 2;      // mm between labels
 const PAGE_MARGIN = 8; // mm around the A4 page
 const MAX_COLS = 5; // 1 to 5 labels in a row. Up to 3 fit on a portrait A4; 4 or 5 switch the page to landscape.
 const PORTRAIT_MAX = 3;
-const displayPurity = (i) => (i?.metal === 'artificial' || /^ART-/i.test(String(i?.sku || '')) ? 'Artificial' : i?.purity || '');
+const isArtificialItem = (i) => i?.metal === 'artificial' || /^ART-/i.test(String(i?.sku || ''));
+const displayPurity = (i) => (isArtificialItem(i) ? 'Artificial' : i?.purity || '');
 
 export default function Labels() {
   const { settings } = useAuth();
@@ -65,7 +66,7 @@ export default function Labels() {
         <p className="text-xs text-slate-500">Each label is {LABEL_W} × {LABEL_H} mm, printed many to an A4 page. {cols > PORTRAIT_MAX ? 'With 4 or 5 in a row the page prints in landscape. ' : ''}In the print window choose A4, Margins: Default, Scale: 100%.</p>
 
         <ul className="card divide-y divide-paper-line text-sm">
-          {items.map((i) => <li key={i._id}><label className="flex cursor-pointer items-center gap-3 p-3"><input type="checkbox" checked={!!picked[i._id]} onChange={() => setPicked({ ...picked, [i._id]: !picked[i._id] })} /><b>{i.barcode}</b><span>{i.name}</span><span className="text-slate-500">{displayPurity(i)} · {i.netWeight} g</span></label></li>)}
+          {items.map((i) => <li key={i._id}><label className="flex cursor-pointer items-center gap-3 p-3"><input type="checkbox" checked={!!picked[i._id]} onChange={() => setPicked({ ...picked, [i._id]: !picked[i._id] })} /><b>{i.barcode}</b><span>{i.name}</span><span className="text-slate-500">{displayPurity(i)}{isArtificialItem(i) ? '' : ` · ${i.netWeight} g`}</span></label></li>)}
           {!items.length && <li className="p-4 text-slate-500">No available pieces found.</li>}
         </ul>
       </div>
@@ -74,7 +75,7 @@ export default function Labels() {
         <style>{printCss}</style>
         {chosen.map((i) => (
           <div key={i._id} className="lbl">
-            <LabelCard shop={settings.shopName} name={i.name} purity={displayPurity(i)} netWeight={i.netWeight} sku={i.sku} barcode={i.barcode} category={i.category} attrs={i.attrs} categories={cats} />
+            <LabelCard shop={settings.shopName} name={i.name} purity={displayPurity(i)} netWeight={i.netWeight} sku={i.sku} barcode={i.barcode} category={i.category} attrs={i.attrs} categories={cats} artificial={isArtificialItem(i)} />
           </div>
         ))}
       </div>

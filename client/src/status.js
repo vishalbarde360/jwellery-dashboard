@@ -8,6 +8,7 @@ export const STATUS = {
   in_transit: { label: 'In transit', cls: 'bg-ink-100 text-ink' },
   damaged: { label: 'Damaged', cls: 'bg-ruby-soft text-ruby' },
   lost: { label: 'Lost', cls: 'bg-ruby-soft text-ruby' },
+  removed: { label: 'Removed', cls: 'bg-ruby-soft text-ruby' },
 };
 
 export const money = (n) => '₹' + Number(n || 0).toLocaleString('en-IN', { maximumFractionDigits: 2 });

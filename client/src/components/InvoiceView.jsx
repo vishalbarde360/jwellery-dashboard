@@ -150,8 +150,11 @@ function A4Invoice({ invoice, shop, logo, tz, copy, detailed, returns }) {
   const notes = changeNotes(invoice, returns);
   const cust = invoice.customer || {};
   const gstPct = Number(invoice.gstPercent ?? 3);
+  const gstRates = [...new Set(lines.filter((l) => Number(l.breakup?.gst) > 0).map((l) => Number(l.charges?.gstPercent ?? invoice.gstPercent ?? 3)).filter(Number.isFinite))].sort((a, b) => a - b);
+  const gstRateLabel = (divisor = 1) => (gstRates.length ? gstRates : [gstPct]).map((rate) => `${Number((rate / divisor).toFixed(2))}%`).join(', ');
   const subtotal = Number(invoice.subtotal || 0);
   const discount = Number(invoice.discount || 0);
+  const taxableAmount = Number(invoice.taxable ?? (subtotal - discount));
   const gst = Number(invoice.gst || 0);
   const igst = Number(invoice.igst || 0);
   const cgst = igst > 0 ? 0 : Number(invoice.cgst ?? gst / 2);
@@ -171,6 +174,7 @@ function A4Invoice({ invoice, shop, logo, tz, copy, detailed, returns }) {
   );
   const COL = {
     hsn: { key: 'hsn', head: <>HSN<br />Code</>, left: true, cell: hsnOf },
+    slno: { key: 'slno', head: <>Sl.<br />No.</>, cls: 'text-center', cell: (_, index) => index + 1 },
     name: { key: 'name', head: 'Particulars', left: true, cls: 'uppercase', cell: particulars },
     huid: { key: 'huid', head: 'HUID', cls: 'text-center', cell: (l) => l.huid || '' },
     purity: { key: 'purity', head: 'Purity', cls: 'text-center', cell: (l) => l.purity },
@@ -183,10 +187,11 @@ function A4Invoice({ invoice, shop, logo, tz, copy, detailed, returns }) {
       cell: (l) => <>{makingOf(l) ? n2(makingOf(l)) : ''}{makingHow(l) && makingOf(l) > 0 && <div className="text-[9px] text-slate-500">{makingHow(l)}</div>}</>,
       total: () => (totMaking ? n2(totMaking) : ''),
     },
+    remark: { key: 'remark', head: 'Remark', cls: 'text-left whitespace-pre-wrap break-words align-top', cell: () => invoice.remark || '' },
     taxable: { key: 'taxable', head: <>Taxable<br />Amt</>, cls: 'text-right', cell: (l) => n2(taxableOf(l)), total: () => n2(subtotal) },
   };
   const cols = artificialOnly
-    ? [{ ...COL.name, w: '46%' }, { ...COL.huid, w: '16%' }, { ...COL.pcs, w: '8%' }, { ...COL.net, w: '12%' }, { ...COL.taxable, w: '18%' }]
+    ? [{ ...COL.slno, w: '6%' }, { ...COL.name, w: '32%' }, { ...COL.huid, w: '12%' }, { ...COL.pcs, w: '8%' }, { ...COL.remark, w: '24%' }, { ...COL.taxable, w: '18%' }]
     : [
         { ...COL.hsn, w: '7%' }, { ...COL.name, w: '21%' }, { ...COL.huid, w: '10%' }, { ...COL.purity, total: undefined, w: '6%' },
         { ...COL.pcs, total: undefined, w: '4%' }, { ...COL.gross, w: '8%' }, { ...COL.net, w: '8%' }, { ...COL.rate, w: '9%' },
@@ -313,7 +318,12 @@ function A4Invoice({ invoice, shop, logo, tz, copy, detailed, returns }) {
             <tbody>
               {lines.map((l, i) => (
                 <tr key={l.barcode} className={i === 0 ? '[&>td]:pt-1.5' : ''}>
-                  {cols.map((c, k) => <td key={c.key} className={`${td} ${c.cls || ''}`} style={k ? vline : undefined}>{c.cell(l)}</td>)}
+                  {cols.map((c, k) => {
+                    if (c.key === 'remark') {
+                      return i === 0 ? <td key={c.key} rowSpan={lines.length} className={`${td} ${c.cls || ''}`} style={k ? vline : undefined}>{invoice.remark || ''}</td> : null;
+                    }
+                    return <td key={c.key} className={`${td} ${c.cls || ''}`} style={k ? vline : undefined}>{c.cell(l, i)}</td>;
+                  })}
                 </tr>
               ))}
               {/* Small gap under the pieces. It shrinks as pieces are added, so the bill only grows as much as needed. */}
@@ -327,14 +337,14 @@ function A4Invoice({ invoice, shop, logo, tz, copy, detailed, returns }) {
           </table>
         </div>
 
-        {/* Words, narration, payment on the left. Tax summary on the right. */}
+        {/* Words, narration and payment on the left; metal exchange points fill the open center column. */}
         <div className="flex">
           <div className="flex-1">
             <div className="px-2 py-0.5" style={{ borderBottom: B }}>Rs.: <b className="italic" style={{ color: '#5a3309' }}>{amountInWords(invoice.grandTotal)}</b></div>
-            <div className="px-2 py-0.5" style={{ borderBottom: B }}>
-              Narration :{invoice.remark && <span className="pl-1 font-semibold whitespace-pre-line">{invoice.remark}</span>}
+            {(!artificialOnly || notes.length > 0) && <div className="px-2 py-0.5" style={{ borderBottom: B }}>
+              {!artificialOnly && <>Narration :{invoice.remark && <span className="pl-1 font-semibold whitespace-pre-line">{invoice.remark}</span>}</>}
               {notes.map((n) => <div key={n} className="pl-2 font-semibold" style={{ color: '#a3262f' }}>{n}</div>)}
-            </div>
+            </div>}
             <div className="flex gap-10 px-2 pt-1 pl-10">
               {paid.length
                 ? paid.map(([m, v]) => <div key={m} className="text-center leading-tight"><div>{MODE[m]}</div><div>{n2(v)}</div></div>)
@@ -342,15 +352,24 @@ function A4Invoice({ invoice, shop, logo, tz, copy, detailed, returns }) {
             </div>
             <div className="px-2 pb-1.5 pt-2">Dt: {fmtShortDate(at, tz)} [On -] Description : {(cust.name || '').toUpperCase()}</div>
           </div>
+          {!artificialOnly && <div className="w-[220px] shrink-0 px-1.5 pb-1 pt-1.5" style={{ borderLeft: B, borderTop: B }}>
+            <div className="mb-1 text-center text-[10px] font-bold" style={{ color: '#5a3309' }}>L POINTS: EXCHANGE &amp; RETURN VALUE</div>
+            <div className="grid grid-cols-2 gap-x-1 gap-y-1 text-[8.5px] font-semibold leading-tight">
+              <span>916 EXCHANGE: 100%</span><span>916 RETURNS: 92%</span>
+              <span>833 EXCHANGE: 100%</span><span>833 RETURNS: 83%</span>
+              <span>750 EXCHANGE: 100%</span><span>750 RETURNS: 75%</span>
+            </div>
+          </div>}
           <div className="w-[210px]" style={{ borderLeft: B }}>
             <div className="px-1.5 py-0.5 leading-tight">
               {[
-                ...(gst > 0 ? [
-                  [`ADD CGST ${gstPct / 2}%`, cgst],
-                  [`ADD SGST ${gstPct / 2}%`, sgst],
-                  [`ADD IGST ${gstPct}%`, igst],
-                ] : []),
                 ['Less Disc.', discount],
+                ['Taxable Amt.', taxableAmount],
+                ...(gst > 0 ? [
+                  [`ADD CGST ${gstRateLabel(2)}`, cgst],
+                  [`ADD SGST ${gstRateLabel(2)}`, sgst],
+                  [`ADD IGST ${gstRateLabel()}`, igst],
+                ] : []),
                 ['Round Off', roundOff],
               ].map(([k, v]) => <div key={k} className="flex justify-between"><span>{k}</span><span>{n2(v)}</span></div>)}
             </div>
@@ -386,7 +405,7 @@ function ThermalInvoice({ invoice, shop, logo, tz, copy, detailed, returns }) {
   const notes = changeNotes(invoice, returns);
   const cust = invoice.customer || {};
   const pay = (invoice.payments || []).map((p) => `${p.mode === 'bank' ? 'BANK' : p.mode.toUpperCase()}${p.mode === 'exchange' && p.ref ? ` (${p.ref})` : ''} ${money(p.amount)}`).join(', ');
-  const taxable = Number(invoice.subtotal || 0) - Number(invoice.discount || 0);
+  const taxable = Number(invoice.taxable ?? (Number(invoice.subtotal || 0) - Number(invoice.discount || 0)));
   const roundOff = Math.round((Number(invoice.grandTotal || 0) - (taxable + Number(invoice.gst || 0))) * 100) / 100;
   return (
     <>
@@ -409,17 +428,19 @@ function ThermalInvoice({ invoice, shop, logo, tz, copy, detailed, returns }) {
         <div>GSTIN: {cust.gstin || 'N/A'}</div>
       </div>
       <div className="divide-y divide-paper-line">
-        {lines.map((l) => (
+        {lines.map((l, i) => (
           <div key={l.barcode} className="py-1.5">
-            <div className="flex justify-between font-semibold"><span>{l.name}</span><span>{money(l.total)}</span></div>
+            <div className="flex justify-between font-semibold"><span>{l.name}</span><span>{money(artificialOnly ? (l.breakup?.taxable ?? l.total) : l.total)}</span></div>
             {backOf[l.barcode] && <div className="font-bold text-red-700">{backOf[l.barcode]}</div>}
-            <div className="text-slate-500">{l.barcode} · {l.purity}{l.huid ? ` · HUID ${l.huid}` : ''} · net {l.netWeight} g</div>
+            <div className="text-slate-500">{l.barcode} · {l.purity}{l.huid ? ` · HUID ${l.huid}` : ''}{!artificialOnly && ` · net ${l.netWeight} g`}</div>
+            {artificialOnly && i === 0 && invoice.remark && <div className="whitespace-pre-wrap break-words"><b>Remark:</b> {invoice.remark}</div>}
           </div>
         ))}
       </div>
       <dl className="mt-3 space-y-1">
         <div className="flex justify-between"><dt>Value</dt><dd>{money(invoice.subtotal)}</dd></div>
         {invoice.discount > 0 && <div className="flex justify-between"><dt>Discount</dt><dd>-{money(invoice.discount)}</dd></div>}
+        <div className="flex justify-between"><dt>Taxable amount</dt><dd>{money(taxable)}</dd></div>
         {invoice.gst > 0 && (invoice.igst > 0
           ? <div className="flex justify-between"><dt>IGST</dt><dd>{money(invoice.igst)}</dd></div>
           : <>
@@ -430,7 +451,7 @@ function ThermalInvoice({ invoice, shop, logo, tz, copy, detailed, returns }) {
         <div className="flex justify-between border-t border-paper-line pt-1 text-base font-extrabold text-ink"><dt>Total</dt><dd>{money(invoice.grandTotal)}</dd></div>
       </dl>
       <div className="mt-3 text-slate-600">Paid by: {pay}</div>
-      {invoice.remark && <div className="mt-1 whitespace-pre-line"><b>Remark:</b> {invoice.remark}</div>}
+      {!artificialOnly && invoice.remark && <div className="mt-1 whitespace-pre-line"><b>Remark:</b> {invoice.remark}</div>}
       {notes.map((n) => <div key={n} className="mt-1 font-semibold text-red-700">{n}</div>)}
       {artificialOnly && <div className="mt-2 font-semibold">Artificial jewellery products can be exchanged only once.</div>}
     </>

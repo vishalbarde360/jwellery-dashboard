@@ -15,6 +15,7 @@ router.post('/', need('stock.adjust.request'), async (req, res) => {
   const { barcode, newStatus, reason } = req.body;
   const item = await Item.findOne({ barcode });
   if (!item) return res.status(404).json({ message: 'Tag not found' });
+  if (item.status === 'removed') return res.status(409).json({ message: 'A removed piece cannot receive a stock correction' });
   if (!reason?.trim()) return res.status(400).json({ message: 'Give a reason for the correction' });
   res.status(201).json(await StockAdjustment.create({ item: item._id, newStatus, reason, requestedBy: req.user._id }));
 });

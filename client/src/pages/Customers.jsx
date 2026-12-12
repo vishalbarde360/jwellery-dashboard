@@ -101,7 +101,7 @@ export default function Customers() {
             <h2 className="font-extrabold text-ink">Edit customer</h2>
             <button type="button" className="btn-ghost !py-1" onClick={() => setEd(null)}>Cancel</button>
           </div>
-          <div><label className="label" htmlFor="en">Name</label><input id="en" required className="input" value={ed.name} onChange={(e) => setEd({ ...ed, name: e.target.value })} /></div>
+          <div><label className="label" htmlFor="en">Name</label><input id="en" autoFocus required className="input" value={ed.name} onChange={(e) => setEd({ ...ed, name: e.target.value })} /></div>
           <div><label className="label" htmlFor="ep">Phone</label><input id="ep" required inputMode="tel" className="input" value={ed.phone} onChange={(e) => setEd({ ...ed, phone: e.target.value })} /></div>
           <div><label className="label" htmlFor="ed">Date of birth</label><input id="ed" type="date" required className="input" max={new Date().toISOString().slice(0, 10)} value={ed.dob} onChange={(e) => setEd({ ...ed, dob: e.target.value })} /></div>
           <div><label className="label" htmlFor="epan">PAN</label><input id="epan" maxLength={10} placeholder="ABCDE1234F" className="input uppercase" value={ed.pan} onChange={(e) => setEd({ ...ed, pan: e.target.value.toUpperCase() })} /></div>

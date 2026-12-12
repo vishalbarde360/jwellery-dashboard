@@ -5,6 +5,7 @@ import { useAuth } from '../context/AuthContext';
 import { money, STATUS } from '../status';
 import { fmtDateTime } from '../format';
 import { Badge, Notice } from '../components/Bits';
+import DeleteConfirmModal from '../components/DeleteConfirmModal';
 
 const MAROON = '#4a1424';
 const GOLD = '#b8892f';
@@ -24,7 +25,7 @@ const isArtificialItem = (i) => i?.metal === 'artificial' || /^ART-/i.test(Strin
 const GROUPS = [
   { key: 'gold', label: 'Gold', color: '#b8892f', filter: 'gold', pred: (r) => r.metal === 'gold' },
   { key: 'silver', label: 'Silver', color: '#8fa0b8', filter: 'silver', pred: (r) => r.metal === 'silver' },
-
+  { key: 'artificial', label: 'Artificial', color: '#a66d35', filter: 'artificial', pred: (r) => r.metal === 'artificial' },
 ];
 const fmtG = (n) => (n >= 1000 ? `${(n / 1000).toFixed(3)} kg` : `${n.toFixed(3)} g`);
 
@@ -44,6 +45,8 @@ export default function Inventory() {
   const get = (k) => sp.get(k) || '';
   const setParam = (k, v) => { const n = new URLSearchParams(sp); v ? n.set(k, v) : n.delete(k); if (k !== 'page') n.delete('page'); setSp(n, { replace: true }); };
   const tab = get('tab') || 'pieces';
+  const historyBarcode = get('history');
+  const historyOpen = Boolean(historyBarcode);
   const page = Number(get('page')) || 1;
   const limit = SIZES.includes(Number(get('limit'))) ? Number(get('limit')) : 25;
 
@@ -52,7 +55,15 @@ export default function Inventory() {
   const [total, setTotal] = useState(0);
   const [cats, setCats] = useState([]);
   const [hist, setHist] = useState(null);
+  const [historyLoading, setHistoryLoading] = useState(false);
+  const [historyError, setHistoryError] = useState('');
   const [edit, setEdit] = useState(null);
+  const [viewItem, setViewItem] = useState(null);
+  const editOpen = Boolean(edit);
+  const viewOpen = Boolean(viewItem);
+  const [deleteTarget, setDeleteTarget] = useState(null);
+  const [deleteError, setDeleteError] = useState('');
+  const [deleting, setDeleting] = useState(false);
   const [adjs, setAdjs] = useState([]);
   const [adj, setAdj] = useState({ barcode: '', newStatus: 'damaged', reason: '' });
   const [found, setFound] = useState(null);
@@ -67,8 +78,40 @@ export default function Inventory() {
   const loadSummary = () => api.get('/reports/dashboard').then((r) => setSummary(r.data?.stock?.rows || [])).catch(() => setSummary(null));
 
   useEffect(() => { api.get('/categories').then((r) => setCats(r.data)); loadAdj(); loadSummary(); }, []);
+  useEffect(() => {
+    if (!editOpen) return undefined;
+    const closeOnEscape = (event) => { if (event.key === 'Escape') setEdit(null); };
+    window.addEventListener('keydown', closeOnEscape);
+    return () => window.removeEventListener('keydown', closeOnEscape);
+  }, [editOpen]);
+  useEffect(() => {
+    if (!historyOpen && !viewOpen) return undefined;
+    const closeOnEscape = (event) => {
+      if (event.key !== 'Escape') return;
+      if (viewOpen) setViewItem(null);
+      else setParam('history', '');
+    };
+    window.addEventListener('keydown', closeOnEscape);
+    return () => window.removeEventListener('keydown', closeOnEscape);
+  }, [historyOpen, viewOpen]);
   useEffect(() => { if (tab === 'corrections') return undefined; const t = setTimeout(() => (tab === 'pieces' ? loadItems() : loadMoves()), 200); return () => clearTimeout(t); }, [sp.toString()]); // eslint-disable-line
-  useEffect(() => { const b = get('history'); if (!b) { setHist(null); return; } api.get(`/items/${encodeURIComponent(b)}/history`).then((r) => setHist(r.data)).catch((e) => setMsg({ type: 'err', text: errMsg(e) })); }, [get('history')]); // eslint-disable-line
+  useEffect(() => {
+    if (!historyBarcode) {
+      setHist(null);
+      setHistoryLoading(false);
+      setHistoryError('');
+      return undefined;
+    }
+    let active = true;
+    setHist(null);
+    setHistoryError('');
+    setHistoryLoading(true);
+    api.get(`/items/${encodeURIComponent(historyBarcode)}/history`)
+      .then((r) => { if (active) setHist(r.data); })
+      .catch((e) => { if (active) setHistoryError(errMsg(e)); })
+      .finally(() => { if (active) setHistoryLoading(false); });
+    return () => { active = false; };
+  }, [historyBarcode]);
   // Look up the barcode typed in the correction form so the person sees which piece it is.
   useEffect(() => {
     const b = adj.barcode.trim();
@@ -82,10 +125,36 @@ export default function Inventory() {
   const requestAdj = (e) => { e.preventDefault(); act(async () => { await api.post('/adjustments', adj); setAdj({ barcode: '', newStatus: 'damaged', reason: '' }); }, 'Correction sent for approval'); };
   const saveEdit = (e) => {
     e.preventDefault();
-    const num = ['grossWeight', 'stoneWeight', 'stoneValue', 'wastagePercent', 'makingValue', 'fixedPrice', 'costPrice'];
+    const artificial = isArtificialItem(edit);
+    const num = artificial ? ['costPrice', 'sellingPrice'] : ['grossWeight', 'stoneWeight', 'stoneValue', 'wastagePercent', 'makingValue', 'fixedPrice', 'costPrice'];
     const body = {};
-    for (const k of ['name', 'sku', 'makingType', 'priceMethod', 'attrs', ...num]) if (edit[k] !== undefined) body[k] = num.includes(k) ? Number(edit[k]) : edit[k];
+    const fields = artificial ? ['name', ...num] : ['name', 'sku', 'makingType', 'priceMethod', 'attrs', ...num];
+    for (const k of fields) if (edit[k] !== undefined) body[k] = num.includes(k) ? Number(edit[k]) : edit[k];
     act(async () => { await api.patch(`/items/${edit._id}`, body); setEdit(null); }, 'Saved. The change is in the audit log.');
+  };
+  const openDelete = (item) => {
+    setDeleteTarget(item);
+    setDeleteError('');
+  };
+  const removeItem = async () => {
+    if (!deleteTarget || deleting) return;
+    setDeleting(true);
+    setDeleteError('');
+    try {
+      await api.delete(`/items/${deleteTarget._id}`);
+      setMsg({ type: 'ok', text: `${deleteTarget.barcode} removed from active inventory.` });
+      setDeleteTarget(null);
+      if (items.length === 1 && page > 1) setParam('page', String(page - 1));
+      else loadItems();
+      loadSummary();
+      if (hist?.barcode === deleteTarget.barcode) {
+        api.get(`/items/${encodeURIComponent(deleteTarget.barcode)}/history`).then((r) => setHist(r.data)).catch(() => {});
+      }
+    } catch (e) {
+      setDeleteError(errMsg(e));
+    } finally {
+      setDeleting(false);
+    }
   };
   const exportCsv = () => {
     const lines = [['Barcode', 'Name', 'SKU', 'Metal', 'Purity', 'Gross g', 'Net g', 'Status'], ...items.map((i) => [i.barcode, i.name, i.sku || '', i.metal, isArtificialItem(i) ? 'Artificial' : i.purity, i.grossWeight, i.netWeight, i.status])];
@@ -97,6 +166,7 @@ export default function Inventory() {
   const showSellingPrice = items.some(isArtificialItem);
   const inventoryColumnCount = 7 + Number(showCost) + Number(showSellingPrice);
   const editCat = edit && cats.find((c) => c.key === edit.category);
+  const artificialEdit = edit && isArtificialItem(edit);
   const catLabel = (k) => cats.find((c) => c.key === k)?.label || k || '';
   const pending = adjs.filter((a) => a.status === 'pending');
   const resolved = adjs.filter((a) => a.status !== 'pending').sort((a, b) => String(b.createdAt || '').localeCompare(String(a.createdAt || ''))).slice(0, 6);
@@ -118,10 +188,30 @@ export default function Inventory() {
       cost: hasCostRows ? rs.reduce((s, r) => s + Number(r.cost || 0), 0) : null,
     };
   });
-  const openGroup = (g) => { const n = new URLSearchParams(); n.set('metal', g.filter); setSp(n); };
+  const openGroup = (g) => { const n = new URLSearchParams(); n.set('metal', g.filter); n.set('status', 'available'); setSp(n); };
   const openCorrections = () => { const n = new URLSearchParams(); n.set('tab', 'corrections'); setSp(n); };
 
-  const field = (k, label, type = 'text') => <div key={k}><label className={lab} htmlFor={`e-${k}`}>{label}</label><input id={`e-${k}`} type={type} step="any" className={input} value={edit[k] ?? ''} onChange={(e) => setEdit({ ...edit, [k]: e.target.value })} /></div>;
+  const field = (k, label, type = 'text', required = false) => <div key={k}><label className={lab} htmlFor={`e-${k}`}>{label}</label><input id={`e-${k}`} type={type} step="any" required={required} autoFocus={k === 'name'} className={input} value={edit[k] ?? ''} onChange={(e) => setEdit({ ...edit, [k]: e.target.value })} /></div>;
+  const viewFields = viewItem ? [
+    ['Name', viewItem.name || '—'],
+    ['Barcode', viewItem.barcode || '—'],
+    ['SKU', viewItem.sku || '—'],
+    ['Category', catLabel(viewItem.category) || '—'],
+    ['Metal', isArtificialItem(viewItem) ? 'Artificial' : viewItem.metal || '—'],
+    ['Purity', viewItem.purity || '—'],
+    ['Gross weight', isArtificialItem(viewItem) ? '—' : viewItem.grossWeight == null ? '—' : `${viewItem.grossWeight} g`],
+    ['Net weight', isArtificialItem(viewItem) ? '—' : viewItem.netWeight == null ? '—' : `${viewItem.netWeight} g`],
+    ['Stone weight', isArtificialItem(viewItem) ? '—' : viewItem.stoneWeight == null ? '—' : `${viewItem.stoneWeight} g`],
+    ['Stone value', isArtificialItem(viewItem) || viewItem.stoneValue == null ? '—' : money(viewItem.stoneValue)],
+    ['Wastage', isArtificialItem(viewItem) || viewItem.wastagePercent == null ? '—' : `${viewItem.wastagePercent}%`],
+    ['Making value', isArtificialItem(viewItem) || viewItem.makingValue == null ? '—' : money(viewItem.makingValue)],
+    ['Making type', isArtificialItem(viewItem) ? '—' : viewItem.makingType || '—'],
+    ['Price method', isArtificialItem(viewItem) ? '—' : METHODS.find(([key]) => key === viewItem.priceMethod)?.[1] || '—'],
+    ['Purchase price', viewItem.costPrice == null ? '—' : money(viewItem.costPrice)],
+    ['Fixed price', !isArtificialItem(viewItem) && viewItem.fixedPrice != null ? money(viewItem.fixedPrice) : '—'],
+    ...(isArtificialItem(viewItem) ? [['Selling price', (viewItem.sellingPrice ?? viewItem.fixedPrice) == null ? '—' : money(viewItem.sellingPrice ?? viewItem.fixedPrice)]] : []),
+    ...Object.entries(viewItem.attrs || {}).map(([key, value]) => [key.replace(/([A-Z])/g, ' $1').replace(/^./, (letter) => letter.toUpperCase()), value == null || value === '' ? '—' : String(value)]),
+  ] : [];
   const TabBtn = (k, l, extra) => (
     <button key={k} role="tab" aria-selected={tab === k} onClick={() => { const n = new URLSearchParams(); n.set('tab', k); setSp(n); }}
       className={`flex items-center gap-2 rounded-lg px-4 py-2.5 text-sm font-bold ${tab === k ? 'text-white' : 'border border-[#e2d5bc] bg-white text-stone-600 hover:bg-[#faf4e8]'}`} style={tab === k ? { background: MAROON } : {}}>{l}{extra}</button>
@@ -170,6 +260,7 @@ export default function Inventory() {
         </div>
 
         {groups.map((g) => {
+          const artificial = g.key === 'artificial';
           const share = sTotal ? Math.round((g.count / sTotal) * 100) : 0;
           const valueText = g.value !== null ? money(g.value) : g.cost ? money(g.cost) : g.count ? 'Rate not set' : 'No stock';
           const valueLabel = g.value !== null ? 'Estimated value' : g.cost ? 'Cost value' : 'Value';
@@ -178,13 +269,13 @@ export default function Inventory() {
               className="group rounded-2xl border border-[#ece2d0] bg-white p-4 text-left shadow-sm transition duration-200 hover:-translate-y-0.5 hover:border-[#d9c9a3] hover:shadow-md">
               <div className="flex items-center justify-between">
                 <span className="flex items-center gap-2 text-sm font-extrabold" style={{ color: MAROON }}><span className="h-3 w-3 rounded-full" style={{ background: g.color }} />{g.label}</span>
-                <span className="rounded-full px-2.5 py-0.5 text-[11px] font-bold" style={{ background: `${g.color}26`, color: MAROON }}>{summary ? g.count : '—'} pcs</span>
+                <span className="rounded-full px-2.5 py-0.5 text-[11px] font-bold" style={{ background: `${g.color}26`, color: MAROON }}>{summary ? (artificial ? 'Available' : `${g.count} pcs`) : '—'}</span>
               </div>
-              <div className="mt-3 text-2xl font-extrabold leading-tight" style={{ color: MAROON }}>{summary ? fmtG(g.net) : '—'}</div>
-              <div className="text-[11px] text-stone-500">Net weight in stock</div>
+              <div className="mt-3 text-2xl font-extrabold leading-tight" style={{ color: MAROON }}>{summary ? (artificial ? `${g.count} pcs` : fmtG(g.net)) : '—'}</div>
+              <div className="text-[11px] text-stone-500">{artificial ? 'Artificial pieces available' : 'Net weight in stock'}</div>
               <div className="mt-3 flex items-center justify-between border-t border-[#f3ebdc] pt-2 text-xs">
-                <span className="text-stone-500">{valueLabel}</span>
-                <b className="text-stone-800">{summary ? valueText : '—'}</b>
+                <span className="text-stone-500">{artificial ? 'Stock unit' : valueLabel}</span>
+                <b className="text-stone-800">{summary ? (artificial ? 'Pieces' : valueText) : '—'}</b>
               </div>
               <div className="mt-2 flex items-center gap-2">
                 <div className="h-1.5 flex-1 overflow-hidden rounded-full bg-[#f1e7d3]"><div className="h-full rounded-full transition-all duration-500" style={{ width: `${share}%`, background: g.color }} /></div>
@@ -239,17 +330,21 @@ export default function Inventory() {
                   </td>
                   <td className="p-3"><div className="font-semibold">{i.barcode}</div><div className="text-xs text-stone-500">{i.sku || '—'}</div></td>
                   <td className="p-3"><span className="rounded bg-[#f6ead0] px-2 py-0.5 text-xs font-bold capitalize text-[#7a5a12]">{isArtificialItem(i) ? 'Artificial' : `${i.metal} ${i.purity}`}</span></td>
-                  <td className="p-3">{i.grossWeight} g</td><td className="p-3 font-bold">{i.netWeight} g</td>
+                  <td className="p-3">{isArtificialItem(i) ? '—' : `${i.grossWeight} g`}</td><td className="p-3 font-bold">{isArtificialItem(i) ? '—' : `${i.netWeight} g`}</td>
                   {showCost && <td className="p-3 font-bold">{i.costPrice !== undefined ? money(i.costPrice) : '—'}</td>}
                   {showSellingPrice && <td className="p-3 font-bold">{isArtificialItem(i) && (i.sellingPrice ?? i.fixedPrice) !== undefined ? money(i.sellingPrice ?? i.fixedPrice) : '—'}</td>}
                   <td className="p-3"><Badge status={i.status} /></td>
-                  <td className="p-3"><div className="flex flex-wrap justify-end gap-1.5">
-                    <button className={btnGhost} onClick={() => setParam('history', i.barcode)}>History</button>
-                    {can('products.write') && i.status !== 'sold' && <button className={btnGhost} onClick={() => setEdit({ ...i, attrs: { ...(i.attrs || {}) } })}>Edit</button>}
+                  <td className="p-3"><div className="ml-auto flex w-max max-w-[320px] flex-nowrap justify-end gap-1.5 overflow-x-auto whitespace-nowrap pb-1">
+                    <button className={`${btnGhost} shrink-0`} onClick={() => setViewItem(i)}>View</button>
+                    <button className={`${btnGhost} shrink-0`} onClick={() => setParam('history', i.barcode)}>History</button>
+                    {can('products.write') && !['sold', 'removed'].includes(i.status) && <button className={`${btnGhost} shrink-0`} onClick={() => setEdit(isArtificialItem(i)
+                      ? { ...i, sellingPrice: i.sellingPrice ?? i.fixedPrice ?? '' }
+                      : { ...i, attrs: { ...(i.attrs || {}) } })}>Edit</button>}
+                    {can('products.write') && i.status !== 'removed' && <button className={`${btnGhost} shrink-0 !text-red-700`} onClick={() => openDelete(i)}>Delete</button>}
                     {can('stock.inspect') && (i.status === 'returned_check' || i.status === 'repair') && (<>
-                      <button className={btnGhost} onClick={() => inspect(i.barcode, 'available')}>Passed, make available</button>
-                      {i.status === 'returned_check' && <button className={btnGhost} onClick={() => inspect(i.barcode, 'repair')}>Needs repair</button>}
-                      <button className={`${btnGhost} !text-red-700`} onClick={() => inspect(i.barcode, 'damaged')}>Damaged</button>
+                      <button className={`${btnGhost} shrink-0`} onClick={() => inspect(i.barcode, 'available')}>Passed, make available</button>
+                      {i.status === 'returned_check' && <button className={`${btnGhost} shrink-0`} onClick={() => inspect(i.barcode, 'repair')}>Needs repair</button>}
+                      <button className={`${btnGhost} shrink-0 !text-red-700`} onClick={() => inspect(i.barcode, 'damaged')}>Damaged</button>
                     </>)}
                   </div></td>
                 </tr>
@@ -343,20 +438,85 @@ export default function Inventory() {
         </section>
       )}
 
-      {hist && (
-        <section className={`${card} p-4`}>
-          <div className="mb-2 flex items-center justify-between"><h2 className="font-extrabold" style={{ color: MAROON }}>History of {hist.barcode} ({hist.name}) <Badge status={hist.status} /></h2><button className={btnGhost} onClick={() => setParam('history', '')}>Close</button></div>
-          <ul className="divide-y divide-[#f3ebdc] text-sm">
-            {hist.moves.map((m) => { const link = sourceLink(m); return <li key={m._id} className="flex flex-wrap items-center gap-x-4 py-2"><span className="w-44 text-stone-500">{fmtDateTime(m.createdAt, settings.timezone)}</span><b className="w-24 capitalize">{m.type}</b>{m.toStatus && <Badge status={m.toStatus} />}<span className="text-stone-600">{link ? <Link className="font-semibold underline" style={{ color: MAROON }} to={link}>{m.ref}</Link> : m.ref} {m.note}</span><span className="text-stone-500">{m.by?.name}</span></li>; })}
-          </ul>
-        </section>
+      {historyOpen && (
+        <div className="fixed inset-0 z-[90] flex items-center justify-center overflow-y-auto bg-slate-950/55 p-4 backdrop-blur-sm sm:p-6" onMouseDown={(event) => { if (event.target === event.currentTarget) setParam('history', ''); }}>
+          <section role="dialog" aria-modal="true" aria-labelledby="inventory-history-title" className="my-auto max-h-[90vh] w-full max-w-4xl overflow-y-auto rounded-2xl border border-white/80 bg-white shadow-2xl shadow-slate-950/30">
+            <header className="flex items-start justify-between gap-3 border-b border-[#ece2d0] p-4 sm:p-5">
+              <div className="min-w-0">
+                <h2 id="inventory-history-title" className="font-extrabold" style={{ color: MAROON }}>History of {hist?.barcode || historyBarcode}{hist?.name ? ` (${hist.name})` : ''}</h2>
+                {hist && <div className="mt-2"><Badge status={hist.status} /></div>}
+              </div>
+              <div className="flex shrink-0 gap-2">
+                {hist && items.find((item) => item.barcode === hist.barcode) && <button className={btnGhost} onClick={() => setViewItem(items.find((item) => item.barcode === hist.barcode))}>View item</button>}
+                <button className={btnGhost} onClick={() => setParam('history', '')}>Close</button>
+              </div>
+            </header>
+            <div className="p-4 sm:p-5">
+              {historyLoading && <p className="py-6 text-center text-sm text-stone-500">Loading history…</p>}
+              {historyError && <p role="alert" className="rounded-lg bg-red-50 p-3 text-sm text-red-700">{historyError}</p>}
+              {hist && !historyLoading && <>
+                <ul className="divide-y divide-[#f3ebdc] text-sm">
+                  {hist.moves.map((m) => { const link = sourceLink(m); return <li key={m._id} className="grid gap-2 py-3 sm:grid-cols-[170px_100px_1fr_auto] sm:items-center"><span className="text-stone-500">{fmtDateTime(m.createdAt, settings.timezone)}</span><b className="capitalize">{m.type}</b><span className="text-stone-600">{m.toStatus && <span className="mr-2 inline-block"><Badge status={m.toStatus} /></span>}{link ? <Link className="font-semibold underline" style={{ color: MAROON }} to={link}>{m.ref}</Link> : m.ref} {m.note}</span><span className="text-stone-500">{m.by?.name || '—'}</span></li>; })}
+                </ul>
+                {!hist.moves.length && <p className="py-6 text-center text-sm text-stone-500">No history found for this item.</p>}
+              </>}
+            </div>
+          </section>
+        </div>
       )}
 
+      {viewItem && (
+        <div className="fixed inset-0 z-[100] flex items-center justify-center overflow-y-auto bg-slate-950/55 p-4 backdrop-blur-sm sm:p-6" onMouseDown={(event) => { if (event.target === event.currentTarget) setViewItem(null); }}>
+          <section role="dialog" aria-modal="true" aria-labelledby="inventory-view-title" className="my-auto max-h-[90vh] w-full max-w-3xl overflow-y-auto rounded-2xl border border-white/80 bg-white shadow-2xl shadow-slate-950/30">
+            <header className="flex items-start justify-between gap-3 border-b border-[#ece2d0] p-4 sm:p-5">
+              <div className="min-w-0">
+                <h2 id="inventory-view-title" className="text-lg font-extrabold" style={{ color: MAROON }}>{viewItem.name || 'Item details'}</h2>
+                <p className="mt-1 text-sm text-stone-500">{viewItem.barcode || '—'}{viewItem.sku ? ` · ${viewItem.sku}` : ''}</p>
+                <div className="mt-2"><Badge status={viewItem.status} /></div>
+              </div>
+              <button className={btnGhost} aria-label="Close item details" onClick={() => setViewItem(null)}>Close</button>
+            </header>
+            <div className="grid gap-3 p-4 sm:grid-cols-2 sm:p-5">
+              {viewFields.map(([label, value]) => <div key={label} className="rounded-xl border border-[#ece2d0] bg-[#fbf6ee] px-3.5 py-3">
+                <div className="text-[11px] font-semibold text-stone-500">{label}</div>
+                <div className="mt-1 break-words text-sm font-semibold text-stone-800">{value}</div>
+              </div>)}
+            </div>
+          </section>
+        </div>
+      )}
+
+      <DeleteConfirmModal
+        open={!!deleteTarget}
+        title={deleteTarget?.status === 'sold' ? 'Remove this sold piece?' : 'Remove this piece from inventory?'}
+        description={deleteTarget?.status === 'sold'
+          ? 'This sold piece will be removed from the active inventory list. Its bill and stock history will stay intact.'
+          : 'This piece will be removed from the active inventory list. Its stock history will stay intact.'}
+        details={deleteTarget && `${deleteTarget.name} · ${deleteTarget.barcode} · ${STATUS[deleteTarget.status]?.label || deleteTarget.status}`}
+        error={deleteError}
+        busy={deleting}
+        onCancel={() => { if (!deleting) setDeleteTarget(null); }}
+        onConfirm={removeItem}
+      />
+
       {edit && (
-        <form onSubmit={saveEdit} className={`${card} space-y-3 p-4`}>
-          <h2 className="font-extrabold" style={{ color: MAROON }}>Edit {edit.barcode}</h2>
-          <p className="text-xs text-stone-500">Weights are what you measured. Wastage only changes the price, never the weight. Every edit is logged with the old and new value.</p>
+        <div className="fixed inset-0 z-[90] flex items-center justify-center overflow-y-auto bg-slate-950/55 p-4 backdrop-blur-sm sm:p-6" onMouseDown={(event) => { if (event.target === event.currentTarget) setEdit(null); }}>
+        <form onSubmit={saveEdit} role="dialog" aria-modal="true" aria-labelledby="inventory-edit-title" className="my-auto max-h-[90vh] w-full max-w-4xl space-y-3 overflow-y-auto rounded-2xl border border-white/80 bg-white p-4 shadow-2xl shadow-slate-950/30 sm:p-6">
+          <div className="flex items-start justify-between gap-3">
+            <h2 id="inventory-edit-title" className="font-extrabold" style={{ color: MAROON }}>Edit {edit.barcode}</h2>
+            <button type="button" className={`${btnGhost} shrink-0`} aria-label="Close edit dialog" onClick={() => setEdit(null)}>×</button>
+          </div>
+          <p className="text-xs text-stone-500">{artificialEdit
+            ? 'Edit the artificial item details from its purchase. Cost is stored per item, including purchase GST. Every edit is logged with the old and new value.'
+            : 'Weights are what you measured. Wastage only changes the price, never the weight. Every edit is logged with the old and new value.'}</p>
           <div className="grid gap-3 md:grid-cols-4">
+            {artificialEdit && <>
+              {field('name', 'Name')}
+              {field('costPrice', 'Purchase price (₹)', 'number')}
+              {field('sellingPrice', 'Selling price (₹)', 'number', true)}
+              <p className="md:col-span-4 text-xs text-stone-500">Purchase price is stored per item. For Kg purchases, the batch cost was divided across the quantity when received.</p>
+            </>}
+            {!artificialEdit && <>
             {field('name', 'Name')}{field('sku', 'SKU')}{field('grossWeight', 'Gross weight g', 'number')}{field('stoneWeight', 'Stone weight g', 'number')}
             {field('stoneValue', 'Stone value ₹', 'number')}{field('wastagePercent', 'Wastage %', 'number')}{field('makingValue', 'Making value', 'number')}{field('fixedPrice', 'Fixed price ₹', 'number')}
             <div><label className={lab} htmlFor="e-mt">Making type</label><select id="e-mt" className={input} value={edit.makingType} onChange={(e) => setEdit({ ...edit, makingType: e.target.value })}><option value="percent">Percent</option><option value="per_gram">Per gram</option><option value="fixed">Fixed</option></select></div>
@@ -365,9 +525,11 @@ export default function Inventory() {
             {editCat?.fields.map((a) => <div key={a.key}><label className={lab} htmlFor={`ea-${a.key}`}>{a.label}</label>
               {a.type === 'select' ? <select id={`ea-${a.key}`} className={input} value={edit.attrs[a.key] ?? ''} onChange={(e) => setEdit({ ...edit, attrs: { ...edit.attrs, [a.key]: e.target.value } })}><option value="">Choose</option>{a.options.map((o) => <option key={o}>{o}</option>)}</select>
                 : <input id={`ea-${a.key}`} className={input} type={a.type === 'number' ? 'number' : 'text'} step="any" value={edit.attrs[a.key] ?? ''} onChange={(e) => setEdit({ ...edit, attrs: { ...edit.attrs, [a.key]: e.target.value } })} />}</div>)}
+            </>}
           </div>
-          <div className="flex gap-2"><button className={btnMain} style={{ background: MAROON }}>Save</button><button type="button" className={btnGhost} onClick={() => setEdit(null)}>Cancel</button></div>
+          <div className="flex justify-end gap-2"><button className={btnMain} style={{ background: MAROON }}>Save</button><button type="button" className={btnGhost} onClick={() => setEdit(null)}>Cancel</button></div>
         </form>
+        </div>
       )}
     </div>
   );

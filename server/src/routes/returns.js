@@ -101,8 +101,8 @@ router.post('/:id/approve', need('returns.approve'), async (req, res) => {
 
     for (const l of r.lines) {
       if (!(await soldOnThisBill(l.item, r.invoiceNo, session))) throw new HttpError(409, `${l.barcode} has been sold again since this bill`);
-      const ok = await Item.findOneAndUpdate({ _id: l.item, status: 'sold' }, { status: 'returned_check' }, { session });
-      if (!ok) throw new HttpError(409, `${l.barcode} is not marked as sold`);
+      const ok = await Item.findOneAndUpdate({ _id: l.item, status: { $in: ['sold', 'removed'] } }, { status: 'returned_check' }, { session });
+      if (!ok) throw new HttpError(409, `${l.barcode} is not marked as sold or removed`);
       await StockMovement.create([{ item: l.item, type: 'return', toStatus: 'returned_check', ref: r.returnNo, by: req.user._id, note: r.reason }], { session });
     }
     if (r.settlement === 'credit_note') r.creditNoteNo = await nextNumber('creditnote', 'CN', session);

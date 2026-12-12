@@ -16,7 +16,7 @@ export const usesFixedPrice = (item) => isArtificialItem(item) || (item?.priceMe
  * Wastage is a PRICE charge only. It never changes the recorded gross or net weight.
  * overrideSubtotal (optional): a manager's logged price change for this piece (before tax).
  */
-export function priceItem(item, ratePerGram, { gstPercent = 3, discount = 0, roundTo = 1, overrideSubtotal, interState = false } = {}) {
+export function priceItem(item, ratePerGram, { gstPercent = 3, discount = 0, roundTo = 1, overrideSubtotal, interState = false, includeArtificialGst = false } = {}) {
   const artificial = isArtificialItem(item);
   const method = artificial ? 'fixed' : item.priceMethod || 'weight';
   let metal = D(0), wastage = D(0), making = D(0), stones = D(0), fixed = D(0);
@@ -41,14 +41,21 @@ export function priceItem(item, ratePerGram, { gstPercent = 3, discount = 0, rou
   const subtotal = overridden ? r2(D(overrideSubtotal)) : calculated;
   const disc = r2(D(discount));
   const taxable = Decimal.max(subtotal.minus(disc), 0);
-  const applicableGstPercent = artificial ? 0 : gstPercent;
-  const gst = r2(taxable.times(D(applicableGstPercent)).div(100));
+  // Purchase GST is supplier tax already included in the artificial item's cost price.
+  // When sales GST is enabled, always use the shop-wide rate from Settings.
+  const applicableGstPercent = artificial
+    ? (includeArtificialGst ? Number(gstPercent ?? 3) : 0)
+    : gstPercent;
+  const rawGst = taxable.times(D(applicableGstPercent)).div(100);
+  // Keep GST detailed to the paisa; only the final artificial bill total is rupee-rounded.
+  const gst = r2(rawGst);
   // Same-state sale: GST is split into CGST + SGST (halves that add up to EXACTLY the GST). Other-state sale: all IGST.
   const igst = interState ? gst : D(0);
   const cgst = interState ? D(0) : r2(gst.div(2));
   const sgst = interState ? D(0) : gst.minus(cgst);
   const raw = taxable.plus(gst);
-  const step = D(roundTo > 1 ? roundTo : 1);
+  // Artificial selling prices are base prices; optional sales GST uses the shop's configured rate.
+  const step = artificial ? D(0.01) : D(roundTo > 1 ? roundTo : 1);
   const total = raw.div(step).toDecimalPlaces(0, Decimal.ROUND_HALF_UP).times(step);
 
   return {
@@ -56,6 +63,7 @@ export function priceItem(item, ratePerGram, { gstPercent = 3, discount = 0, rou
     metalValue: metal.toNumber(), wastage: wastage.toNumber(), making: making.toNumber(),
     stones: stones.toNumber(), fixedPrice: fixed.toNumber(),
     subtotal: subtotal.toNumber(), discount: disc.toNumber(), taxable: taxable.toNumber(),
+    gstPercent: applicableGstPercent,
     gst: gst.toNumber(), cgst: cgst.toNumber(), sgst: sgst.toNumber(), igst: igst.toNumber(), roundOff: r2(total.minus(raw)).toNumber(), total: total.toNumber(),
     overridden, originalSubtotal: calculated.toNumber(),
   };

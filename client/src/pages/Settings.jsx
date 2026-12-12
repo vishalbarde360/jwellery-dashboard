@@ -47,7 +47,7 @@ export default function Settings() {
         <h2 className="font-extrabold text-ink md:col-span-3">Numbering and rules</h2>
         <div><label className="label" htmlFor="n1">Invoice prefix</label><input id="n1" className="input" value={f.invoicePrefix || ''} onChange={set('invoicePrefix')} /><p className="mt-1 text-xs text-slate-500">Bills read INV-000001, INV-000002 and so on.</p></div>
         <div><label className="label" htmlFor="n2">Barcode prefix</label><input id="n2" className="input" value={f.barcodePrefix || ''} onChange={set('barcodePrefix')} /></div>
-        <div><label className="label" htmlFor="n3">GST %</label><input id="n3" type="number" step="0.01" className="input" value={f.gstPercent ?? ''} onChange={set('gstPercent')} /></div>
+        <div><label className="label" htmlFor="n3">Shop sales GST %</label><input id="n3" type="number" min="0" max="100" step="0.01" className="input" value={f.gstPercent ?? ''} onChange={set('gstPercent')} /><p className="mt-1 text-xs text-slate-500">Applied to gold and silver sales, and artificial sales when Include GST is checked.</p></div>
         <div><label className="label" htmlFor="n4">Largest discount a manager can give (%)</label><input id="n4" type="number" step="0.1" className="input" value={f.maxDiscountPercent ?? ''} onChange={set('maxDiscountPercent')} /></div>
         <div><label className="label" htmlFor="n5">Largest return a manager can approve (₹)</label><input id="n5" type="number" className="input" value={f.maxManagerRefund ?? ''} onChange={set('maxManagerRefund')} /></div>
         <div><label className="label" htmlFor="n6">Round each bill line to (₹)</label><input id="n6" type="number" className="input" value={f.roundTo ?? ''} onChange={set('roundTo')} /></div>

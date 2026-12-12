@@ -91,6 +91,10 @@ export default function InvoiceDetail() {
   const { invoice: inv, returns, createdBy, overrides, movements } = d;
   const tz = settings.timezone;
   const piece = (b) => <Link className="font-semibold text-ink-500 underline" to={`/inventory?history=${encodeURIComponent(b)}`}>{b}</Link>;
+  const gstRates = [...new Set((inv.lines || []).filter((l) => Number(l.breakup?.gst) > 0).map((l) => Number(l.charges?.gstPercent ?? inv.gstPercent ?? 3)).filter(Number.isFinite))].sort((a, b) => a - b);
+  const gstRateLabel = (divisor = 1) => (gstRates.length ? gstRates : [Number(inv.gstPercent ?? 3)]).map((rate) => `${Number((rate / divisor).toFixed(2))}%`).join(', ');
+  const taxableAmount = Number(inv.taxable ?? (Number(inv.subtotal || 0) - Number(inv.discount || 0)));
+  const roundOff = Math.round((Number(inv.grandTotal || 0) - (taxableAmount + Number(inv.gst || 0))) * 100) / 100;
 
   return (
     <div className="space-y-5">
@@ -174,12 +178,14 @@ export default function InvoiceDetail() {
             <dl className="space-y-1">
               <div className="flex justify-between"><dt>Value</dt><dd>{money(inv.subtotal)}</dd></div>
               {inv.discount > 0 && <div className="flex justify-between"><dt>Discount</dt><dd>-{money(inv.discount)}</dd></div>}
+              <div className="flex justify-between"><dt>Taxable amount</dt><dd>{money(taxableAmount)}</dd></div>
               {inv.gst > 0 && (inv.igst > 0
-                ? <div className="flex justify-between"><dt>IGST ({inv.gstPercent ?? 3}%)</dt><dd>{money(inv.igst)}</dd></div>
+                ? <div className="flex justify-between"><dt>IGST ({gstRateLabel()})</dt><dd>{money(inv.igst)}</dd></div>
                 : <>
-                    <div className="flex justify-between"><dt>CGST ({(inv.gstPercent ?? 3) / 2}%)</dt><dd>{money(inv.cgst ?? inv.gst / 2)}</dd></div>
-                    <div className="flex justify-between"><dt>SGST ({(inv.gstPercent ?? 3) / 2}%)</dt><dd>{money(inv.sgst ?? inv.gst - inv.gst / 2)}</dd></div>
+                    <div className="flex justify-between"><dt>CGST ({gstRateLabel(2)})</dt><dd>{money(inv.cgst ?? inv.gst / 2)}</dd></div>
+                    <div className="flex justify-between"><dt>SGST ({gstRateLabel(2)})</dt><dd>{money(inv.sgst ?? inv.gst - inv.gst / 2)}</dd></div>
                   </>)}
+              {roundOff !== 0 && <div className="flex justify-between text-slate-500"><dt>Round off</dt><dd>{roundOff > 0 ? '+' : '−'}{money(Math.abs(roundOff))}</dd></div>}
               <div className="flex justify-between border-t border-paper-line pt-1 font-extrabold"><dt>Total</dt><dd>{money(inv.grandTotal)}</dd></div>
             </dl>
             <h3 className="mb-1 mt-4 font-bold">Payments</h3>

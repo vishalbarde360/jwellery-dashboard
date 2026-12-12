@@ -14,7 +14,7 @@ function RoleEditor({ value, catalog, busy, onChange, onCancel, onSave }) {
   return (
     <form className="space-y-4" onSubmit={onSave}>
       <div className="grid gap-3 md:grid-cols-2">
-        <div><label className="label" htmlFor="custom-role-name">Role name</label><input id="custom-role-name" className="input" minLength={2} maxLength={40} required value={value.name} onChange={(e) => onChange({ ...value, name: e.target.value })} /></div>
+        <div><label className="label" htmlFor="custom-role-name">Role name</label><input id="custom-role-name" autoFocus className="input" minLength={2} maxLength={40} required value={value.name} onChange={(e) => onChange({ ...value, name: e.target.value })} /></div>
         <div><label className="label" htmlFor="custom-role-description">Description</label><input id="custom-role-description" className="input" maxLength={180} value={value.description} onChange={(e) => onChange({ ...value, description: e.target.value })} /></div>
       </div>
       <fieldset><legend className="label mb-2">Permissions</legend><div className="grid gap-2 sm:grid-cols-2 lg:grid-cols-3">

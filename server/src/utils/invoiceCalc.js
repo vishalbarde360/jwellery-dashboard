@@ -1,13 +1,13 @@
 import Decimal from 'decimal.js';
-import { priceItem, usesFixedPrice } from './pricing.js';
+import { isArtificialItem, priceItem, usesFixedPrice } from './pricing.js';
 
 const D = (n) => new Decimal(n ?? 0);
 const sum = (arr, f) => arr.reduce((t, x) => t.plus(D(f(x))), D(0));
 
 // Prices every piece on the server. The client never sends a price (except a logged manager override).
 // An invoice-level discount is shared across pieces in proportion to value, to the paisa, and shares add up to EXACTLY the discount.
-export function buildLines(items, rateOf, settings = {}, discount = 0, overrides = {}, interState = false) {
-  const opts = { gstPercent: settings.gstPercent, roundTo: settings.roundTo, interState };
+export function buildLines(items, rateOf, settings = {}, discount = 0, overrides = {}, interState = false, includeArtificialGst = false) {
+  const opts = { gstPercent: settings.gstPercent, roundTo: settings.roundTo, interState, includeArtificialGst };
   const base = items.map((it) => {
     const rate = usesFixedPrice(it) ? 0 : rateOf(it);
     const ov = overrides[it.barcode];
@@ -27,6 +27,19 @@ export function buildLines(items, rateOf, settings = {}, discount = 0, overrides
     return { item: b.it, rate: b.rate, price };
   });
 
+  const exactGrandTotal = sum(lines, (l) => l.price.total);
+  const artificialBill = items.length > 0 && items.every(isArtificialItem);
+  const grandTotal = artificialBill
+    ? exactGrandTotal.toDecimalPlaces(0, Decimal.ROUND_HALF_UP)
+    : exactGrandTotal;
+  const billRoundOff = grandTotal.minus(exactGrandTotal);
+  if (artificialBill && lines.length && !billRoundOff.isZero()) {
+    // Put the invoice-level adjustment on the final line so line totals, returns, and the bill total reconcile.
+    const lastPrice = lines[lines.length - 1].price;
+    lastPrice.total = D(lastPrice.total).plus(billRoundOff).toDecimalPlaces(2, Decimal.ROUND_HALF_UP).toNumber();
+    lastPrice.roundOff = D(lastPrice.roundOff).plus(billRoundOff).toDecimalPlaces(2, Decimal.ROUND_HALF_UP).toNumber();
+  }
+
   return {
     subtotal: subtotal.toNumber(),
     lines,
@@ -35,6 +48,6 @@ export function buildLines(items, rateOf, settings = {}, discount = 0, overrides
     cgst: sum(lines, (l) => l.price.cgst).toNumber(),
     sgst: sum(lines, (l) => l.price.sgst).toNumber(),
     igst: sum(lines, (l) => l.price.igst).toNumber(),
-    grandTotal: sum(lines, (l) => l.price.total).toNumber(),
+    grandTotal: grandTotal.toNumber(),
   };
 }

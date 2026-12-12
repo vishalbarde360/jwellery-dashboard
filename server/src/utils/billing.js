@@ -4,7 +4,7 @@ import Setting from '../models/Setting.js';
 import { can } from '../config/permissions.js';
 import { STATUS_LABEL } from '../config/lifecycle.js';
 import { buildLines } from './invoiceCalc.js';
-import { usesFixedPrice } from './pricing.js';
+import { isArtificialItem, usesFixedPrice } from './pricing.js';
 import { HttpError } from './errors.js';
 
 export function parseCodes(barcodes) {
@@ -107,7 +107,7 @@ function applyLineEdits(items, lineEdits) {
   return { edited, editsByCode };
 }
 
-export async function quote({ codes, discount, overrides = {}, lineEdits = [], role, session, placeOfSupply }) {
+export async function quote({ codes, discount, overrides = {}, lineEdits = [], role, session, placeOfSupply, includeArtificialGst = false }) {
   const opt = (q) => (session ? q.session(session) : q);
 
   const found = new Map((await opt(Item.find({ barcode: { $in: codes } }).lean())).map((i) => [i.barcode, i]));
@@ -117,6 +117,11 @@ export async function quote({ codes, discount, overrides = {}, lineEdits = [], r
     throw new HttpError(409, `Not available for sale: ${why.join(', ')}`);
   }
   const ordered = codes.map((c) => found.get(c));
+  const hasArtificial = ordered.some(isArtificialItem);
+  const hasMetalJewellery = ordered.some((item) => !isArtificialItem(item));
+  if (hasArtificial && hasMetalJewellery) {
+    throw new HttpError(400, 'Artificial jewellery and gold/silver jewellery must be billed separately.');
+  }
 
   if (Object.keys(overrides).length && !can(role, 'price.override')) throw new HttpError(403, 'Changing a price needs manager approval');
   if (lineEdits.length && !can(role, 'price.override')) throw new HttpError(403, 'Changing a bill line needs manager approval');
@@ -134,7 +139,7 @@ export async function quote({ codes, discount, overrides = {}, lineEdits = [], r
   }
   const shopState = settings.stateCode || String(settings.gstin || '').slice(0, 2) || undefined;
   const interState = Boolean(placeOfSupply && shopState && placeOfSupply !== shopState);
-  const calc = buildLines(edited, (i) => rateMap[`${i.metal}|${i.purity}`], settings, discount, overrides, interState);
+  const calc = buildLines(edited, (i) => rateMap[`${i.metal}|${i.purity}`], settings, discount, overrides, interState, includeArtificialGst);
 
   // Attach what was edited to each line, so it is saved on the bill and written to the audit log.
   calc.lines = calc.lines.map((l) => (editsByCode[l.item.barcode] ? { ...l, edits: editsByCode[l.item.barcode] } : l));

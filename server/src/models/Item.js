@@ -20,7 +20,9 @@ const s = new mongoose.Schema(
     netWeight: { type: Number, required: true, min: 0 }, // metal only = gross - stones
     stoneValue: { type: Number, default: 0 },
     costPrice: { type: Number, default: 0 }, // only roles with cost.read may see this
-    sellingPrice: { type: Number, min: 0 }, // artificial jewellery price before GST; copied from the purchase line
+    sellingPrice: { type: Number, min: 0 }, // artificial jewellery billing price entered at purchase; purchase GST does not change it
+    gstPercent: { type: Number, min: 0, max: 100, default: 0 }, // legacy field; artificial sales GST now comes from shop settings
+    purchaseUnit: { type: String, enum: ['piece', 'kg'] }, // purchase unit recorded for artificial jewellery
     // Price method: weight = net weight x rate + wastage + making + stones. gross_weight = gross weight x rate + making + stones. fixed = one fixed price.
     priceMethod: { type: String, enum: ['weight', 'gross_weight', 'fixed'], default: 'weight' },
     fixedPrice: { type: Number, default: 0 },

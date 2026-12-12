@@ -153,6 +153,7 @@ export default function RegisterProduct() {
         name: artificial ? f.name : (piece.name || f.name),
         purity: artificial ? 'Artificial' : f.purity,
         netWeight: net.toFixed(3),
+        artificial,
         sku: data.product.sku || nextSku,
         category: f.type,
         attrs: piece.attrs,
@@ -242,7 +243,7 @@ export default function RegisterProduct() {
             <div id="label-sheet" className="flex flex-wrap gap-2">
               {labels.map((l) => (
                 <div key={l.barcode} className="overflow-hidden border border-dashed border-slate-300 bg-white print:border-0" style={{ width: '50mm', height: '25mm' }}>
-                  <LabelCard shop={settings.shopName || 'Your shop'} name={l.name} purity={l.purity} netWeight={l.netWeight} sku={l.sku} barcode={l.barcode} category={l.category} attrs={l.attrs} categories={cats} />
+                  <LabelCard shop={settings.shopName || 'Your shop'} name={l.name} purity={l.purity} netWeight={l.netWeight} sku={l.sku} barcode={l.barcode} category={l.category} attrs={l.attrs} categories={cats} artificial={l.artificial} />
                 </div>
               ))}
             </div>
@@ -255,7 +256,7 @@ export default function RegisterProduct() {
           <h2 className="mb-2 font-extrabold text-ink">Label preview</h2>
           <div className="overflow-hidden rounded-md border border-dashed border-slate-300 bg-white" style={{ width: '100mm', height: '50mm', maxWidth: '100%' }}>
             <div style={{ transform: 'scale(2)', transformOrigin: 'top left', width: '50mm', height: '25mm' }}>
-              <LabelCard shop={settings.shopName || 'Your shop'} name={(artificial ? '' : piece.name) || f.name || 'Product name'} purity={artificial ? 'Artificial' : f.purity} netWeight={net.toFixed(3)} sku={nextSku} barcode={piece.barcode || 'WN000000'} category={f.type} attrs={piece.attrs} categories={cats} />
+              <LabelCard shop={settings.shopName || 'Your shop'} name={(artificial ? '' : piece.name) || f.name || 'Product name'} purity={artificial ? 'Artificial' : f.purity} netWeight={net.toFixed(3)} sku={nextSku} barcode={piece.barcode || 'WN000000'} category={f.type} attrs={piece.attrs} categories={cats} artificial={artificial} />
             </div>
           </div>
           <p className="mt-2 text-xs text-slate-500">Printed size is 50 × 25 mm. This preview is enlarged.</p>

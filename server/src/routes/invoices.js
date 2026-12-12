@@ -24,11 +24,17 @@ router.use(protect);
 const MODES = ['cash', 'card', 'upi', 'bank'];
 const MAKING_TYPES = ['percent', 'per_gram', 'fixed'];
 const HUID_RE = /^[A-Z0-9]{6}$/;
-const invoiceGstPercent = (calc, settings) => (
-  calc.lines.length > 0 && calc.lines.every(({ item }) => isArtificialItem(item))
-    ? 0
-    : settings.gstPercent ?? 3
-);
+const invoiceGstPercent = (calc, settings) => {
+  if (calc.lines.length > 0 && calc.lines.every(({ item }) => isArtificialItem(item))) {
+    return calc.lines.find(({ price }) => price.gst > 0)?.price.gstPercent ?? 0;
+  }
+  return settings.gstPercent ?? 3;
+};
+const parseIncludeArtificialGst = (value) => {
+  if (value === undefined) return false;
+  if (typeof value !== 'boolean') throw new HttpError(400, 'includeArtificialGst must be true or false');
+  return value;
+};
 
 // A bill with cash above this amount needs the customer's PAN. Confirm the exact limit with your CA.
 const CASH_PAN_LIMIT = 200000;
@@ -124,7 +130,8 @@ router.post('/preview', need('billing.create'), async (req, res) => {
   const overrides = parseOverrides(req.body.overrides, codes);
   const lineEdits = parseLineEdits(req.body.lineEdits, codes, req.user.role);
   const placeOfSupply = parsePlaceOfSupply(req.body.placeOfSupply);
-  const { calc, settings, interState } = await quote({ codes, discount, overrides, lineEdits, role: req.user.role, placeOfSupply });
+  const includeArtificialGst = parseIncludeArtificialGst(req.body.includeArtificialGst);
+  const { calc, settings, interState } = await quote({ codes, discount, overrides, lineEdits, role: req.user.role, placeOfSupply, includeArtificialGst });
   res.json({
     subtotal: calc.subtotal, discount, gstPercent: invoiceGstPercent(calc, settings), taxable: calc.taxable, gst: calc.gst,
     cgst: calc.cgst, sgst: calc.sgst, igst: calc.igst, interState, grandTotal: calc.grandTotal,
@@ -142,8 +149,8 @@ const isArtificial = isArtificialItem;
 // Saves one bill inside a transaction: checks payments, marks the pieces sold, writes the invoice and stock movements.
 // Used by billing AND by an approved exchange. `payments` can be a list, or a function (calc) => list when the total is
 // only known after pricing.
-export async function createInvoiceTx(session, { req, codes, discount = 0, overrides = {}, lineEdits = [], huids = {}, payments, placeOfSupply, customerId: customerIdIn, customer: customerIn, idempotencyKey, exchangeOf, remark }) {
-  const { ordered, calc, settings, interState, shopState } = await quote({ codes, discount, overrides, lineEdits, role: req.user.role, session, placeOfSupply });
+export async function createInvoiceTx(session, { req, codes, discount = 0, overrides = {}, lineEdits = [], huids = {}, payments, placeOfSupply, customerId: customerIdIn, customer: customerIn, idempotencyKey, exchangeOf, remark, includeArtificialGst = false }) {
+  const { ordered, calc, settings, interState, shopState } = await quote({ codes, discount, overrides, lineEdits, role: req.user.role, session, placeOfSupply, includeArtificialGst });
 
   const pays = typeof payments === 'function' ? payments(calc) : payments;
   const paid = pays.reduce((t, p) => t + p.amount, 0);
@@ -183,7 +190,7 @@ export async function createInvoiceTx(session, { req, codes, discount = 0, overr
         ...(isArtificial(item) ? { artificial: true, hsn: '7117' } : { hsn: item.hsn || '7113' }),
         huid: huids[item.barcode] || undefined,
         grossWeight: item.grossWeight, netWeight: item.netWeight, ratePerGram: rate, breakup: price, total: price.total,
-        charges: { priceMethod: item.priceMethod || 'weight', wastagePercent: item.wastagePercent, makingType: item.makingType, makingValue: item.makingValue, stoneValue: item.stoneValue, fixedPrice: item.fixedPrice, gstPercent: isArtificial(item) ? 0 : (settings.gstPercent ?? 3), roundTo: settings.roundTo ?? 1 },
+        charges: { priceMethod: item.priceMethod || 'weight', wastagePercent: item.wastagePercent, makingType: item.makingType, makingValue: item.makingValue, stoneValue: item.stoneValue, fixedPrice: item.fixedPrice, gstPercent: price.gstPercent ?? (isArtificial(item) ? 0 : (settings.gstPercent ?? 3)), roundTo: settings.roundTo ?? 1 },
         edits: edits || undefined, // what a manager changed on this line, with the reason (set by the pricing step)
       })),
       subtotal: calc.subtotal, discount, gstPercent: invoiceGstPercent(calc, settings), taxable: calc.taxable, gst: calc.gst, cgst: calc.cgst, sgst: calc.sgst, igst: calc.igst, grandTotal: calc.grandTotal,
@@ -208,11 +215,12 @@ router.post('/', need('billing.create'), idempotent, async (req, res, next) => {
     const huids = parseHuids(req.body.huids, codes);
     const pays = parsePayments(req.body.payments);
     const placeOfSupply = parsePlaceOfSupply(req.body.placeOfSupply);
+    const includeArtificialGst = parseIncludeArtificialGst(req.body.includeArtificialGst);
 
     const invoice = await runInTransaction((session) => createInvoiceTx(session, {
       req, codes, discount, overrides, lineEdits, huids, payments: pays, placeOfSupply,
       customerId: req.body.customerId, customer: { name: req.body.customer?.name, phone: req.body.customer?.phone }, idempotencyKey: req.idempotencyKey,
-      remark: String(req.body.remark || '').trim().slice(0, 300),
+      remark: String(req.body.remark || '').trim().slice(0, 300), includeArtificialGst,
     }));
 
     // Every price change and every line edit is logged with the original value and the reason.
@@ -296,7 +304,7 @@ router.post('/:id/void', need('invoices.void'), async (req, res) => {
     for (const c of codes) {
       const it = items.find((x) => x.barcode === c);
       if (!it) throw new HttpError(409, `Piece ${c} was not found in stock records`);
-      if (it.status !== 'sold') throw new HttpError(409, `Piece ${c} is no longer "sold" (now ${it.status}). The bill cannot be cancelled.`);
+      if (!['sold', 'removed'].includes(it.status)) throw new HttpError(409, `Piece ${c} is no longer "sold" (now ${it.status}). The bill cannot be cancelled.`);
     }
     for (const it of items) { it.status = 'available'; await it.save({ session }); }
     await StockMovement.insertMany(items.map((it) => ({
@@ -334,7 +342,7 @@ router.delete('/:id', need('invoices.delete'), async (req, res) => {
       const items = await Item.find({ barcode: { $in: codes } }).session(session);
       for (const c of codes) {
         const it = items.find((x) => x.barcode === c);
-        if (it && it.status !== 'sold') throw new HttpError(409, `Piece ${c} is no longer "sold" (now ${it.status}). The bill cannot be deleted.`);
+        if (it && !['sold', 'removed'].includes(it.status)) throw new HttpError(409, `Piece ${c} is no longer "sold" (now ${it.status}). The bill cannot be deleted.`);
       }
       for (const it of items) { it.status = 'available'; await it.save({ session }); }
       if (items.length) {
