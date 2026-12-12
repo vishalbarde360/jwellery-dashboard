@@ -19,6 +19,17 @@ export default function PublicBill() {
       .catch(() => setErr('Bill not found.'));
   }, [token]);
 
+  const downloadPdf = () => {
+    const originalTitle = document.title;
+    document.title = `${inv.invoiceNo}-bill`;
+    const restoreTitle = () => {
+      document.title = originalTitle;
+      window.removeEventListener('afterprint', restoreTitle);
+    };
+    window.addEventListener('afterprint', restoreTitle, { once: true });
+    window.print();
+  };
+
   if (err) return <div className="p-8 text-center text-stone-600">{err}</div>;
   if (!inv) return <div className="p-8 text-center text-stone-400">Loading...</div>;
 
@@ -28,7 +39,8 @@ export default function PublicBill() {
         <span className="text-sm font-extrabold" style={{ color: MAROON }}>{inv.shop?.name || 'Invoice'} · {inv.invoiceNo}</span>
         <div className="ml-auto flex flex-wrap items-center gap-2">
           <FormatToggle value={format} onChange={setFormat} />
-          <button className="rounded-lg px-4 py-2 text-sm font-bold text-white" style={{ background: MAROON }} onClick={() => window.print()}>Print / Save as PDF</button>
+          <button type="button" className="rounded-lg border border-[#4a1424] px-4 py-2 text-sm font-bold" style={{ color: MAROON }} onClick={() => window.print()}>Print</button>
+          <button type="button" className="rounded-lg px-4 py-2 text-sm font-bold text-white" style={{ background: MAROON }} onClick={downloadPdf}>Download PDF</button>
         </div>
       </div>
       <div className="overflow-x-auto">
