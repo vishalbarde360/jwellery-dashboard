@@ -12,8 +12,16 @@ let browserPromise;
 async function getBrowser() {
   if (!browserPromise) {
     const pending = puppeteer.launch({
-      headless: true,
-      args: ['--no-sandbox', '--disable-setuid-sandbox', '--disable-dev-shm-usage'],
+      // Use Puppeteer's dedicated headless binary for server-side PDF work.
+      headless: 'shell',
+      args: [
+        '--no-sandbox',
+        '--disable-setuid-sandbox',
+        '--disable-dev-shm-usage',
+        '--disable-gpu',
+        '--disable-extensions',
+        '--disable-background-networking',
+      ],
     });
     browserPromise = pending;
     try {
