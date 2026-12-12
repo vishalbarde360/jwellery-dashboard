@@ -386,7 +386,7 @@ function A4Invoice({ invoice, shop, logo, tz, copy, detailed, returns }) {
             <span>Customer Signature</span>
             <span className="font-bold" style={{ color: '#5a3309' }}>For M/S {name}</span>
           </div>
-          {artificialOnly && <div className="mt-2 text-center text-[9px] font-bold" style={{ color: '#5a3309' }}>Artificial jewellery products can be exchanged only once.</div>}
+          {artificialOnly && <div className="mt-2 text-center text-[9px] font-bold" style={{ color: '#5a3309' }}>Exchange &amp; Return (Only on Forming Mangalsutra)</div>}
         </div>
         <div className="py-1 text-center text-[10px] font-semibold tracking-wider"
           style={{ background: `linear-gradient(90deg, ${BROWN}, #6b4423, ${BROWN})`, color: GOLD_TEXT }}>
@@ -453,7 +453,7 @@ function ThermalInvoice({ invoice, shop, logo, tz, copy, detailed, returns }) {
       <div className="mt-3 text-slate-600">Paid by: {pay}</div>
       {!artificialOnly && invoice.remark && <div className="mt-1 whitespace-pre-line"><b>Remark:</b> {invoice.remark}</div>}
       {notes.map((n) => <div key={n} className="mt-1 font-semibold text-red-700">{n}</div>)}
-      {artificialOnly && <div className="mt-2 font-semibold">Artificial jewellery products can be exchanged only once.</div>}
+      {artificialOnly && <div className="mt-2 font-semibold">Exchange &amp; Return (Only on Forming Mangalsutra)</div>}
     </>
   );
 }
