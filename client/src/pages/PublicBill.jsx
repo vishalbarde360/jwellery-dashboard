@@ -36,14 +36,18 @@ export default function PublicBill() {
       if (!invoice) throw new Error('Invoice is not ready');
 
       // Render at the selected paper width, independent of the customer's screen size.
+      const isThermal = format === 'thermal';
+      const printableWidth = isThermal ? 74 : 194;
       invoiceClone = invoice.cloneNode(true);
       invoiceClone.style.position = 'fixed';
       invoiceClone.style.left = '0';
       invoiceClone.style.top = '0';
       invoiceClone.style.zIndex = '-1';
-      invoiceClone.style.width = format === 'thermal' ? '80mm' : '210mm';
+      invoiceClone.style.width = `${printableWidth}mm`;
       invoiceClone.style.maxWidth = 'none';
       invoiceClone.style.margin = '0';
+      // Match the print stylesheet: A4 has no invoice padding; thermal keeps its 12px padding.
+      if (!isThermal) invoiceClone.style.padding = '0';
       document.body.appendChild(invoiceClone);
 
       if (document.fonts?.ready) await document.fonts.ready;
@@ -61,12 +65,12 @@ export default function PublicBill() {
       invoiceClone = null;
 
       const safeInvoiceNo = String(inv.invoiceNo || 'bill').replace(/[\\/:*?"<>|]+/g, '-');
-      const pdf = format === 'thermal'
-        ? new jsPDF({ orientation: 'portrait', unit: 'mm', format: [80, (canvas.height / canvas.width) * 74 + 6], compress: true })
+      const pdf = isThermal
+        ? new jsPDF({ orientation: 'portrait', unit: 'mm', format: [80, (canvas.height / canvas.width) * printableWidth + 6], compress: true })
         : new jsPDF({ orientation: 'portrait', unit: 'mm', format: 'a4', compress: true });
 
-      if (format === 'thermal') {
-        const contentWidth = 74;
+      if (isThermal) {
+        const contentWidth = printableWidth;
         const contentHeight = (canvas.height / canvas.width) * contentWidth;
         pdf.addImage(canvas.toDataURL('image/jpeg', 0.94), 'JPEG', 3, 3, contentWidth, contentHeight);
       } else {
