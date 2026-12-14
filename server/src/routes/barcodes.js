@@ -11,7 +11,7 @@ router.use(protect);
 // Generate unique barcodes. Numbers come from a running counter and are double-checked against existing pieces.
 router.post('/generate', needAny('stock.receive', 'products.write', 'tags.print'), async (req, res) => {
   const count = Number(req.body.count) || 1;
-  if (!Number.isInteger(count) || count < 1 || count > 100) throw new HttpError(400, 'Ask for 1 to 100 barcodes');
+  if (!Number.isInteger(count) || count < 1 || count > 300) throw new HttpError(400, 'Ask for 1 to 300 barcodes');
   const prefix = (await Setting.findOne().lean())?.barcodePrefix || 'WN';
   const out = [];
   while (out.length < count) {
