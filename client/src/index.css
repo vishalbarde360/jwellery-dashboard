@@ -215,7 +215,7 @@
 /* Print only the invoice */
 @media print {
   body * { visibility: hidden; }
-  #invoice, #invoice *, #labels, #labels * { visibility: visible; }
-  #invoice, #labels { position: absolute; left: 0; top: 0; width: 100%; border: 0; }
-  #labels .label { page-break-after: always; break-after: page; }
+  #invoice, #invoice *, #labels, #labels *, #dual-labels, #dual-labels * { visibility: visible; }
+  #invoice, #labels, #dual-labels { position: absolute; left: 0; top: 0; width: 100%; border: 0; }
+  #labels .label, #dual-labels .label { page-break-after: always; break-after: page; }
 }
