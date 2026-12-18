@@ -96,7 +96,6 @@ export default function Users() {
     setSaving(true);
     try {
       await api.post(`/users/${modal.user._id}/reset-password`, { temporaryPassword: modal.password });
-      setUsers((current) => current.map((u) => u._id === modal.user._id ? { ...u, mustChangePassword: true } : u));
       setMsg({ type: 'ok', text: `Password updated for ${modal.user.username}.` });
       setModal({ kind: 'reset-done', user: modal.user, password: modal.password, showPassword: true });
     } catch (x) { setMsg({ type: 'err', text: errMsg(x) }); }
@@ -108,14 +107,14 @@ export default function Users() {
       <div><h1 className="text-2xl font-extrabold text-ink">Users</h1><p className="mt-1 text-sm text-slate-600">Manage staff access, assigned branches and account status.</p></div>
       {msg.text && <div role="status" className={`rounded-md px-3 py-2 text-sm ${msg.type === 'ok' ? 'bg-leaf-soft text-leaf' : 'bg-ruby-soft text-ruby'}`}>{msg.text}</div>}
 
-      <form onSubmit={add} className="card grid gap-3 p-4 md:grid-cols-3 xl:grid-cols-6 xl:items-end">
+      {me.role === 'owner' && <form onSubmit={add} className="card grid gap-3 p-4 md:grid-cols-3 xl:grid-cols-6 xl:items-end">
         <div><label className="label" htmlFor="user-name">Name</label><input id="user-name" className="input" autoComplete="off" required minLength={2} maxLength={80} value={f.name} onChange={(e) => setF({ ...f, name: e.target.value })} /></div>
         <div><label className="label" htmlFor="user-username">Login ID</label><input id="user-username" className="input" autoComplete="off" required minLength={3} maxLength={40} value={f.username} onChange={(e) => setF({ ...f, username: e.target.value })} /></div>
         <div><label className="label" htmlFor="user-password">Initial password</label><div className="flex gap-2"><input id="user-password" type={showInitialPassword ? 'text' : 'password'} autoComplete="new-password" minLength={12} className="input" required value={f.password} onChange={(e) => setF({ ...f, password: e.target.value })} /><button type="button" className="btn-ghost shrink-0" onClick={() => setShowInitialPassword((v) => !v)}>{showInitialPassword ? 'Hide' : 'Show'}</button></div><p className="mt-1 text-xs text-slate-500">At least 12 characters</p></div>
         <div><label className="label" htmlFor="user-role">Role</label><select id="user-role" className="input" value={f.role} onChange={(e) => setF({ ...f, role: e.target.value })}>{assignableRoles.map(([key, role]) => <option key={key} value={key}>{role.label}</option>)}</select></div>
         <div><label className="label" htmlFor="user-branch">Branch</label><select id="user-branch" className="input" value={f.branch} onChange={(e) => setF({ ...f, branch: e.target.value })}><option value="">Use my branch</option>{branches.map((b) => <option key={b._id} value={b._id}>{b.name}{b.code ? ` · ${b.code}` : ''}</option>)}</select></div>
         <button className="btn-primary" disabled={saving}>{saving ? 'Saving…' : 'Add user'}</button>
-      </form>
+      </form>}
 
       <section className="card space-y-4 p-4">
         <div className="grid gap-3 md:grid-cols-3">
@@ -133,10 +132,10 @@ export default function Users() {
                 return <tr key={u._id} className="border-b border-paper-line last:border-0">
                   <td className="p-3 font-semibold">{u.name}{self && <span className="ml-2 text-xs font-normal text-slate-500">You</span>}</td>
                   <td className="p-3">{u.username}</td>
-                  <td className="p-3"><span className="text-slate-500">{u.mustChangePassword ? 'Change required' : 'Hidden'}</span><span className="ml-1 text-xs text-slate-400">(secure)</span></td>
+                  <td className="p-3"><span className="text-slate-500">Hidden</span><span className="ml-1 text-xs text-slate-400">(secure)</span></td>
                   <td className="p-3">{roles[u.role]?.label || u.role}</td>
                   <td className="p-3">{u.branch?.name || <span className="text-slate-400">Unassigned</span>}{u.branch?.code && <span className="ml-1 text-xs text-slate-500">({u.branch.code})</span>}</td>
-                  <td className="p-3">{u.active ? <span className="text-leaf">Active</span> : <span className="text-ruby">Disabled</span>}{u.mustChangePassword && <span className="ml-2 rounded bg-gold-soft px-2 py-0.5 text-xs text-gold-deep">Password reset pending</span>}</td>
+                  <td className="p-3">{u.active ? <span className="text-leaf">Active</span> : <span className="text-ruby">Disabled</span>}</td>
                   <td className="space-x-1 p-3 text-right">
                     <button className="btn-ghost" onClick={() => setModal({ kind: 'edit', user: u, name: u.name, username: u.username, branch: u.branch?._id || '' })}>Edit profile</button>
                     {!self && <><button className="btn-ghost" onClick={() => setModal({ kind: 'role', user: u, role: u.role })}>Role</button><button className="btn-ghost" onClick={() => setModal({ kind: 'status', user: u })}>{u.active ? 'Disable' : 'Enable'}</button>{me.role === 'owner' && <button className="btn-ghost" onClick={() => setModal({ kind: 'reset', user: u, password: '', showPassword: false })}>Set password</button>}</>}
@@ -154,9 +153,9 @@ export default function Users() {
         </div>
       </section>
 
-      {modal?.kind === 'edit' && <Modal title={`Edit ${modal.user.name}`} onClose={() => setModal(null)}><form className="space-y-3" onSubmit={(e) => { e.preventDefault(); patch(modal.user._id, { name: modal.name, username: modal.username, ...(String(modal.user._id) !== String(me.id) ? { branch: modal.branch || null } : {}) }); }}>
+      {modal?.kind === 'edit' && <Modal title={`Edit ${modal.user.name}`} onClose={() => setModal(null)}><form className="space-y-3" onSubmit={(e) => { e.preventDefault(); patch(modal.user._id, { name: modal.name, ...(me.role === 'owner' ? { username: modal.username } : {}), ...(String(modal.user._id) !== String(me.id) ? { branch: modal.branch || null } : {}) }); }}>
         <div><label className="label" htmlFor="edit-name">Name</label><input id="edit-name" autoFocus className="input" required minLength={2} maxLength={80} value={modal.name} onChange={(e) => setModal({ ...modal, name: e.target.value })} /></div>
-        <div><label className="label" htmlFor="edit-username">Username</label><input id="edit-username" className="input" required minLength={3} maxLength={40} value={modal.username} onChange={(e) => setModal({ ...modal, username: e.target.value })} /></div>
+        {me.role === 'owner' ? <div><label className="label" htmlFor="edit-username">Login ID</label><input id="edit-username" className="input" required minLength={3} maxLength={40} value={modal.username} onChange={(e) => setModal({ ...modal, username: e.target.value })} /></div> : <p className="text-sm text-slate-600">Login ID: {modal.user.username}</p>}
         {String(modal.user._id) !== String(me.id) && <div><label className="label" htmlFor="edit-branch">Assigned branch</label><select id="edit-branch" className="input" value={modal.branch} onChange={(e) => setModal({ ...modal, branch: e.target.value })}><option value="">Unassigned</option>{branches.map((b) => <option key={b._id} value={b._id}>{b.name}{b.code ? ` · ${b.code}` : ''}</option>)}</select></div>}
         <div className="flex justify-end gap-2 pt-2"><button type="button" className="btn-ghost" onClick={() => setModal(null)}>Cancel</button><button className="btn-primary" disabled={saving}>{saving ? 'Saving…' : 'Save profile'}</button></div>
       </form></Modal>}
@@ -165,7 +164,7 @@ export default function Users() {
 
       {modal?.kind === 'status' && <Modal title={modal.user.active ? 'Disable user account?' : 'Enable user account?'} onClose={() => setModal(null)}><p className="text-sm text-slate-600">{modal.user.active ? `${modal.user.name} will no longer be able to sign in. Existing records stay attached to this account.` : `${modal.user.name} will be able to sign in again.`}</p><div className="flex justify-end gap-2"><button className="btn-ghost" onClick={() => setModal(null)}>Cancel</button><button className="btn-primary" disabled={saving} onClick={() => patch(modal.user._id, { active: !modal.user.active }, modal.user.active ? 'User account disabled.' : 'User account enabled.')}>{saving ? 'Saving…' : modal.user.active ? 'Disable account' : 'Enable account'}</button></div></Modal>}
 
-      {modal?.kind === 'reset' && <Modal title={`Set a new password for ${modal.user.name}`} onClose={() => setModal(null)}><form className="space-y-3" onSubmit={resetPassword}><p className="text-sm text-slate-600">This ends their current sessions. They will sign in with this password once, then choose their own password.</p><div><label className="label" htmlFor="temporary-password">New sign-in password</label><div className="flex gap-2"><input id="temporary-password" type={modal.showPassword ? 'text' : 'password'} autoComplete="new-password" className="input" minLength={12} required value={modal.password} onChange={(e) => setModal({ ...modal, password: e.target.value })} /><button type="button" className="btn-ghost shrink-0" onClick={() => setModal({ ...modal, showPassword: !modal.showPassword })}>{modal.showPassword ? 'Hide' : 'Show'}</button></div><p className="mt-1 text-xs text-slate-500">At least 12 characters</p></div><div className="flex justify-end gap-2"><button type="button" className="btn-ghost" onClick={() => setModal(null)}>Cancel</button><button className="btn-primary" disabled={saving}>{saving ? 'Saving…' : 'Set password'}</button></div></form></Modal>}
+      {modal?.kind === 'reset' && <Modal title={`Set a new password for ${modal.user.name}`} onClose={() => setModal(null)}><form className="space-y-3" onSubmit={resetPassword}><p className="text-sm text-slate-600">This ends their current sessions. They can sign in with this password right away.</p><div><label className="label" htmlFor="temporary-password">New sign-in password</label><div className="flex gap-2"><input id="temporary-password" type={modal.showPassword ? 'text' : 'password'} autoComplete="new-password" className="input" minLength={12} required value={modal.password} onChange={(e) => setModal({ ...modal, password: e.target.value })} /><button type="button" className="btn-ghost shrink-0" onClick={() => setModal({ ...modal, showPassword: !modal.showPassword })}>{modal.showPassword ? 'Hide' : 'Show'}</button></div><p className="mt-1 text-xs text-slate-500">At least 12 characters</p></div><div className="flex justify-end gap-2"><button type="button" className="btn-ghost" onClick={() => setModal(null)}>Cancel</button><button className="btn-primary" disabled={saving}>{saving ? 'Saving…' : 'Set password'}</button></div></form></Modal>}
       {modal?.kind === 'reset-done' && <Modal title="Password updated" onClose={() => setModal(null)}><p className="text-sm text-slate-600">Share this new sign-in password with {modal.user.name}. It is shown only in this screen and is not saved as readable text.</p><div><label className="label" htmlFor="new-login-password">New password for {modal.user.username}</label><div className="flex gap-2"><input id="new-login-password" readOnly type={modal.showPassword ? 'text' : 'password'} className="input font-mono" value={modal.password} /><button type="button" className="btn-ghost shrink-0" onClick={() => setModal({ ...modal, showPassword: !modal.showPassword })}>{modal.showPassword ? 'Hide' : 'Show'}</button></div></div><div className="flex justify-end"><button className="btn-primary" onClick={() => setModal(null)}>Done</button></div></Modal>}
     </div>
   );

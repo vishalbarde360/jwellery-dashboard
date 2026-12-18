@@ -21,7 +21,7 @@ const SECTIONS = [
   {
     title: 'INVENTORY & MINT',
     items: [
-      { to: '/inventory', label: 'Inventory (Pieces & Mint)', icon: '◈', perm: 'stock.read' },
+      { to: '/inventory', label: 'Inventory (Pieces & Mint)', icon: '◈', perm: 'stock.read', denyRoles: ['cashier'] },
       { to: '/register', label: 'Register Product', icon: '⊕', perm: 'products.write' },
       { to: '/labels', label: 'Labels', icon: '▥', perm: 'tags.print' },
       { to: '/purchases', label: 'Purchases', icon: '⇩', any: ['purchases.draft', 'purchases.read'] },
@@ -50,7 +50,7 @@ const SECTIONS = [
       { to: '/settings', label: 'Shop Setup', icon: '⚙', perm: 'settings.write' },
       { to: '/system', label: 'Backups', icon: '⛁', perm: 'system.config' },
       { to: '/roles', label: 'Roles and Access', icon: '⚿', perm: 'access.policy' },
-      { to: '/scope', label: 'Version 1 Scope', icon: '✓', badge: 'v1.0' },
+      { to: '/scope', label: 'Version 1 Scope', icon: '✓', badge: 'v1.0', allowRoles: ['owner'] },
     ],
   },
 ];
@@ -62,7 +62,7 @@ function Badge({ text, tone }) {
 
 function Panel({ branches, branch, setBranch, onNavigate }) {
   const { user, logout, can, settings } = useAuth();
-  const allowed = (m) => (m.any ? m.any.some(can) : !m.perm || can(m.perm));
+  const allowed = (m) => (!m.allowRoles?.length || m.allowRoles.includes(user?.role)) && !m.denyRoles?.includes(user?.role) && (m.any ? m.any.some(can) : !m.perm || can(m.perm));
   const sections = SECTIONS.map((s) => ({ ...s, items: s.items.filter(allowed) })).filter((s) => s.items.length);
   const initials = (user?.name || '?').split(' ').map((w) => w[0]).slice(0, 2).join('').toUpperCase();
 

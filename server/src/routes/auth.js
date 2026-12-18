@@ -16,7 +16,6 @@ const shape = async (u, customRole = null) => ({
   role: u.role,
   roleLabel: customRole?.name || ROLE_INFO[u.role]?.label || 'Unavailable role',
   permissions: customRole?.permissions || PERMISSIONS[u.role] || [],
-  mustChangePassword: !!u.mustChangePassword,
 });
 
 const passwordToken = (user) => jwt.sign({ id: user._id, version: user.tokenVersion || 0 }, process.env.JWT_SECRET, { expiresIn: process.env.JWT_EXPIRES || '12h' });
@@ -46,6 +45,7 @@ router.patch('/profile', protect, async (req, res) => {
     user.name = name.trim();
   }
   if (username !== undefined) {
+    if (req.user.role !== 'owner') return res.status(403).json({ message: 'Only the shop owner can change login IDs' });
     if (typeof username !== 'string' || username.trim().length < 3 || username.trim().length > 40) return res.status(400).json({ message: 'Username must be between 3 and 40 characters' });
     user.username = username.trim().toLowerCase();
   }
@@ -59,11 +59,12 @@ router.patch('/profile', protect, async (req, res) => {
 });
 
 router.post('/change-password', protect, async (req, res) => {
+  if (req.user.role !== 'owner') return res.status(403).json({ message: 'Only the shop owner can change passwords' });
   const { currentPassword, newPassword } = req.body || {};
   if (typeof newPassword !== 'string' || newPassword.length < 12) return res.status(400).json({ message: 'New password needs at least 12 characters' });
   const user = await User.findById(req.user._id).select('+password');
   if (!user) return res.status(401).json({ message: 'Account not available' });
-  if (!user.mustChangePassword && !(await user.matchPassword(currentPassword || ''))) return res.status(400).json({ message: 'Current password is incorrect' });
+  if (!(await user.matchPassword(currentPassword || ''))) return res.status(400).json({ message: 'Current password is incorrect' });
   user.password = newPassword;
   user.mustChangePassword = false;
   user.tokenVersion = (user.tokenVersion || 0) + 1;

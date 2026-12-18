@@ -15,7 +15,8 @@ export default function Account() {
     e.preventDefault();
     setSavingProfile(true);
     try {
-      const { data } = await api.patch('/auth/profile', profile);
+      const payload = { name: profile.name, ...(user.role === 'owner' ? { username: profile.username } : {}) };
+      const { data } = await api.patch('/auth/profile', payload);
       updateUser(data);
       setProfileMessage({ type: 'ok', text: 'Your profile has been updated.' });
     } catch (x) { setProfileMessage({ type: 'err', text: errMsg(x) }); }
@@ -40,30 +41,29 @@ export default function Account() {
 
   return (
     <div className="max-w-3xl space-y-5">
-      <div><h1 className="text-2xl font-extrabold text-ink">My account</h1><p className="mt-1 text-sm text-slate-600">Update your sign-in details and profile.</p></div>
-      {user.mustChangePassword && <div role="alert" className="rounded-md border border-gold/30 bg-gold-soft p-3 text-sm text-gold-deep">Your password was reset by an administrator. Set a new password to continue.</div>}
+      <div><h1 className="text-2xl font-extrabold text-ink">My account</h1><p className="mt-1 text-sm text-slate-600">View your account details. The shop owner manages login IDs and passwords.</p></div>
 
       <form onSubmit={saveProfile} className="card space-y-4 p-5">
         <h2 className="font-extrabold text-ink">Profile</h2>
         {notice(profileMessage)}
         <div className="grid gap-4 md:grid-cols-2">
           <div><label className="label" htmlFor="account-name">Name</label><input id="account-name" className="input" minLength={2} maxLength={80} required value={profile.name} onChange={(e) => setProfile({ ...profile, name: e.target.value })} /></div>
-          <div><label className="label" htmlFor="account-username">Username</label><input id="account-username" className="input" minLength={3} maxLength={40} required value={profile.username} onChange={(e) => setProfile({ ...profile, username: e.target.value })} /></div>
+          <div><label className="label" htmlFor="account-username">Login ID</label>{user.role === 'owner' ? <input id="account-username" className="input" minLength={3} maxLength={40} required value={profile.username} onChange={(e) => setProfile({ ...profile, username: e.target.value })} /> : <p id="account-username" className="input bg-paper">{user.username}</p>}</div>
         </div>
         <p className="text-xs text-slate-500">Role: {user.roleLabel}. Contact an administrator to change your role or branch.</p>
         <button className="btn-primary" disabled={savingProfile}>{savingProfile ? 'Saving…' : 'Save profile'}</button>
       </form>
 
-      <form onSubmit={changePassword} className="card space-y-4 p-5">
+      {user.role === 'owner' && <form onSubmit={changePassword} className="card space-y-4 p-5">
         <h2 className="font-extrabold text-ink">Change password</h2>
         {notice(passwordMessage)}
-        {!user.mustChangePassword && <div><label className="label" htmlFor="current-password">Current password</label><input id="current-password" type="password" autoComplete="current-password" className="input" required value={password.currentPassword} onChange={(e) => setPassword({ ...password, currentPassword: e.target.value })} /></div>}
+        <div><label className="label" htmlFor="current-password">Current password</label><input id="current-password" type="password" autoComplete="current-password" className="input" required value={password.currentPassword} onChange={(e) => setPassword({ ...password, currentPassword: e.target.value })} /></div>
         <div className="grid gap-4 md:grid-cols-2">
           <div><label className="label" htmlFor="new-password">New password</label><input id="new-password" type="password" autoComplete="new-password" className="input" minLength={12} required value={password.newPassword} onChange={(e) => setPassword({ ...password, newPassword: e.target.value })} /><p className="mt-1 text-xs text-slate-500">Use at least 12 characters.</p></div>
           <div><label className="label" htmlFor="confirm-password">Confirm new password</label><input id="confirm-password" type="password" autoComplete="new-password" className="input" minLength={12} required value={password.confirm} onChange={(e) => setPassword({ ...password, confirm: e.target.value })} /></div>
         </div>
         <button className="btn-primary" disabled={savingPassword}>{savingPassword ? 'Updating…' : 'Update password'}</button>
-      </form>
+      </form>}
     </div>
   );
 }

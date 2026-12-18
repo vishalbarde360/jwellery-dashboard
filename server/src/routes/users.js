@@ -17,7 +17,6 @@ const userView = (user) => ({
   role: user.role,
   active: user.active,
   branch: user.branch || null,
-  mustChangePassword: !!user.mustChangePassword,
 });
 
 router.get('/', async (req, res) => {
@@ -29,6 +28,7 @@ router.get('/', async (req, res) => {
 });
 
 router.post('/', async (req, res) => {
+  if (req.user.role !== 'owner') return res.status(403).json({ message: 'Only the shop owner can create login credentials' });
   const { name, username, password, role = 'cashier', branch: branchId } = req.body || {};
   if (!validText(name, 2, 80)) return res.status(400).json({ message: 'Name must be between 2 and 80 characters' });
   if (!validText(username, 3, 40)) return res.status(400).json({ message: 'Username must be between 3 and 40 characters' });
@@ -64,6 +64,7 @@ router.patch('/:id', async (req, res) => {
     user.name = body.name.trim();
   }
   if (body.username !== undefined) {
+    if (req.user.role !== 'owner') return res.status(403).json({ message: 'Only the shop owner can change login IDs' });
     if (!validText(body.username, 3, 40)) return res.status(400).json({ message: 'Username must be between 3 and 40 characters' });
     user.username = body.username.trim().toLowerCase();
   }
@@ -110,10 +111,10 @@ router.post('/:id/reset-password', async (req, res) => {
   const user = await User.findOne({ _id: req.params.id, tenant: req.user.tenant }).select('+password');
   if (!user) return res.status(404).json({ message: 'User not found' });
   user.password = temporaryPassword;
-  user.mustChangePassword = true;
+  user.mustChangePassword = false;
   user.tokenVersion = (user.tokenVersion || 0) + 1;
   await user.save();
-  res.json({ ok: true, message: 'Password reset. The user must change it at next sign-in.' });
+  res.json({ ok: true, message: 'Password updated. The user can sign in with the new password.' });
 });
 
 export default router;

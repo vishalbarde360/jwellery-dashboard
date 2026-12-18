@@ -31,9 +31,6 @@ export const protect = async (req, res, next) => {
     }
     req.user = user;
     req.customRole = customRole;
-    if (user.mustChangePassword && !(req.method === 'GET' && req.path === '/me') && !(req.method === 'POST' && req.path === '/change-password')) {
-      return res.status(403).json({ code: 'PASSWORD_CHANGE_REQUIRED', message: 'Change your temporary password before continuing' });
-    }
     return next();
   });
 };

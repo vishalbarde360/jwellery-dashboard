@@ -35,7 +35,7 @@ export default function App() {
       <Route element={<ProtectedRoute><Layout /></ProtectedRoute>}>
         <Route path="/" element={<Dashboard />} />
         <Route path="/billing" element={<ProtectedRoute perm="billing.create"><Billing /></ProtectedRoute>} />
-        <Route path="/inventory" element={<ProtectedRoute perm="stock.read"><Inventory /></ProtectedRoute>} />
+        <Route path="/inventory" element={<ProtectedRoute perm="stock.read" denyRoles={['cashier']}><Inventory /></ProtectedRoute>} />
         <Route path="/invoices" element={<Invoices />} />
         <Route path="/invoices/no/:no" element={<InvoiceByNo />} />
         <Route path="/invoices/:id" element={<InvoiceDetail />} />
@@ -53,7 +53,7 @@ export default function App() {
         <Route path="/account" element={<Account />} />
         <Route path="/audit" element={<ProtectedRoute perm="audit.read"><AuditLog /></ProtectedRoute>} />
         <Route path="/roles" element={<ProtectedRoute perm="access.policy"><Roles /></ProtectedRoute>} />
-        <Route path="/scope" element={<Scope />} />
+        <Route path="/scope" element={<ProtectedRoute allowRoles={['owner']}><Scope /></ProtectedRoute>} />
       </Route>
     </Routes>
   );
