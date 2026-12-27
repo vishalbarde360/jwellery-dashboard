@@ -2,6 +2,7 @@ import { useState } from 'react';
 import { money } from '../status';
 import { fmtDateTime } from '../format';
 import { useAuth } from '../context/AuthContext';
+import aviraLogo from '../assets/Avira_logo.png';
 
 
 const n2 = (v) => Number(v || 0).toLocaleString('en-IN', { minimumFractionDigits: 2, maximumFractionDigits: 2 });
@@ -125,9 +126,8 @@ function LogoBadge({ logo, name }) {
 }
 
 // Optional images: put these files in client/public. If a file is missing, nothing shows in its place.
-//   bill-left.png  = your own jewellery photo for the left of the header (else the drawn necklace is used)
 //   bis-logo.png   = the BIS hallmark logo (only if your shop is BIS registered)
-//   bill-banner.jpg = full-width banner for the top of the A4 bill (replaces the drawn header)
+//   bill-banner-no-necklace.png = full-width banner for the top of the A4 bill
 function OptionalImg({ src, className, fallback = null, render, missing }) {
   const [ok, setOk] = useState(true);
   if (!render) {
@@ -217,11 +217,14 @@ function A4Invoice({ invoice, shop, logo, tz, copy, detailed, returns }) {
 
   return (
     <div className="font-sans text-[11px] leading-snug text-black">
-      {/* ───── Header: the shop's banner image (client/public/bill-banner.jpg), or the drawn header if it is missing ───── */}
-      <OptionalImg src="/bill-banner.jpg" className="hidden" fallback={null} render={(img) => (
+      {/* ───── Header: the shop's banner image, or the drawn header if it is missing ───── */}
+      <OptionalImg src="/bill-banner-no-necklace.png" className="hidden" fallback={null} render={(img) => (
         <div style={{ borderTop: `3px double ${GOLD_TEXT}`, borderBottom: `3px double ${GOLD_TEXT}`, background: '#5c0a12' }}>
           <div className="relative">
             {img}
+            <div className="absolute left-0 top-0 flex h-[84%] w-[22%] items-center justify-center">
+              <img src={aviraLogo} alt="Avira Jewels logo" className="h-[90%] w-[90%] object-contain" />
+            </div>
             {/* Phone, address, licence and GSTIN written on the banner itself, along its bottom edge */}
             <div className="absolute inset-x-0 bottom-0 flex items-end justify-between gap-3 px-3 pb-1.5 pt-6 text-[11px]"
               style={{ background: 'linear-gradient(180deg, transparent 0%, rgba(45,0,6,.55) 45%, rgba(45,0,6,.85) 100%)', color: '#fbe3a0', textShadow: '0 1px 2px rgba(0,0,0,.8)' }}>
@@ -246,7 +249,7 @@ function A4Invoice({ invoice, shop, logo, tz, copy, detailed, returns }) {
           <div className="text-center text-[10px] tracking-[0.25em]" style={{ color: GOLD_TEXT }}>❖ || श्री || ❖</div>
           <div className="flex items-center justify-between gap-3">
             <div className="flex w-40 shrink-0 justify-start">
-              <OptionalImg src="/bill-left.png" className="h-20 w-36 object-contain" fallback={<NecklaceArt className="h-20 w-32 drop-shadow-[0_2px_3px_rgba(0,0,0,.6)]" />} />
+              <img src={aviraLogo} alt="Avira Jewels logo" className="h-20 w-36 object-contain" />
             </div>
             <div className="mt-1 min-w-0 flex-1 text-center">
               <div className="whitespace-nowrap text-[36px] font-black leading-tight tracking-wide"

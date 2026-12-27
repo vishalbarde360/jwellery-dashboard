@@ -37,11 +37,13 @@ router.get('/scan/:barcode', need('billing.create'), async (req, res) => {
 });
 
 router.get('/', need('stock.read'), async (req, res) => {
-  const { q, status, metal, purity, category } = req.query;
+  const { q, status, metal, purity, category, labelStatus } = req.query;
   const filter = {};
   if (status) filter.status = status;
   else filter.status = { $ne: 'removed' };
   const extraFilters = [];
+  if (labelStatus === 'printed') extraFilters.push({ labelPrintCount: { $gt: 0 } });
+  else if (labelStatus === 'unprinted') extraFilters.push({ $or: [{ labelPrintCount: { $exists: false } }, { labelPrintCount: 0 }] });
   if (metal === 'artificial') extraFilters.push({ $or: [{ metal: 'artificial' }, { sku: /^ART-/i }] });
   else if (metal) {
     extraFilters.push({ metal });
@@ -54,7 +56,7 @@ router.get('/', need('stock.read'), async (req, res) => {
   if (q) extraFilters.push({ $or: [{ barcode: new RegExp(esc(q), 'i') }, { name: new RegExp(esc(q), 'i') }, { sku: new RegExp(esc(q), 'i') }] });
   if (extraFilters.length) filter.$and = extraFilters;
   const [items, total] = await Promise.all([
-    Item.find(filter).sort({ createdAt: -1 }).skip((page - 1) * size).limit(size).lean(),
+    Item.find(filter).sort({ createdAt: -1, _id: -1 }).skip((page - 1) * size).limit(size).lean(),
     Item.countDocuments(filter),
   ]);
   res.set('X-Total-Count', String(total));

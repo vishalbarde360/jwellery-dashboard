@@ -5,6 +5,8 @@ import { Notice } from '../components/Bits';
 import LabelCard from '../components/LabelCard';
 import PriceBreakup from '../components/PriceBreakup';
 import { GOLD_TYPES, SILVER_TYPES } from '../productTypes';
+import useLabelPrint from '../hooks/useLabelPrint';
+import LabelPrintConfirmation from '../components/LabelPrintConfirmation';
 
 // [value saved / used for rate lookup, label shown]
 const PURITY_OPTS = {
@@ -54,6 +56,10 @@ export default function RegisterProduct() {
   const [msg, setMsg] = useState(null);
   const [saving, setSaving] = useState(false);
   const [labels, setLabels] = useState([]); // labels of the pieces just registered, printed from this same page
+  const labelPrint = useLabelPrint((ids, printedAt) => {
+    setLabels((current) => current.map((item) => ids.includes(item._id) ? { ...item, labelPrintCount: (item.labelPrintCount || 0) + 1, labelLastPrintedAt: printedAt } : item));
+    setMsg({ type: 'ok', text: `Print status saved for ${ids.length} label${ids.length === 1 ? '' : 's'}.` });
+  });
 
   useEffect(() => { api.get('/categories').then((r) => setCats(r.data)); api.get('/products').then((r) => setProducts(r.data)).catch(() => {}); }, []);
   const cat = cats.find((c) => c.key === f.type);
@@ -149,6 +155,7 @@ export default function RegisterProduct() {
       // Keep a copy of the labels BEFORE the form is cleared, so all of them can be printed together on one page.
       const made = data.items || (data.item ? [data.item] : []);
       setLabels(made.map((it) => ({
+        _id: it._id,
         barcode: it.barcode,
         name: artificial ? f.name : (piece.name || f.name),
         purity: artificial ? 'Artificial' : f.purity,
@@ -230,13 +237,14 @@ export default function RegisterProduct() {
         </section>
         <button className="btn-primary !py-3" disabled={saving}>{saving ? 'Saving…' : withPiece ? (Number(piece.quantity) > 1 ? `Register product and ${Math.min(Number(piece.quantity), 500)} pieces` : 'Register product and piece') : 'Save product'}</button>
 
+        <LabelPrintConfirmation {...labelPrint} />
         {/* All labels of the pieces just registered, on one page, printed together */}
         {labels.length > 0 && (
           <section className="card space-y-3 p-4 print:border-0 print:shadow-none">
             <div className="flex flex-wrap items-center justify-between gap-2 print:hidden">
               <h2 className="font-extrabold text-ink">Labels ({labels.length})</h2>
               <div className="flex gap-2">
-                <button type="button" className="btn-primary" onClick={() => window.print()}>Print all {labels.length} label{labels.length === 1 ? '' : 's'}</button>
+                <button type="button" className="btn-primary" disabled={!!labelPrint.pending} onClick={() => labelPrint.startPrint(labels)}>Print all {labels.length} label{labels.length === 1 ? '' : 's'}</button>
                 <button type="button" className="btn-ghost" onClick={() => setLabels([])}>Close</button>
               </div>
             </div>

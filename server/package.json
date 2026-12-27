@@ -10,7 +10,7 @@
     "backup": "node scripts/backup.js",
     "restore:test": "node scripts/restore-test.js",
     "restore": "node scripts/restore.js",
-    "test": "node --test --test-concurrency=1 test/gst-split.test.js test/acceptance.test.js test/controls.test.js",
+    "test": "node --test --test-concurrency=1 test/gst-split.test.js test/acceptance.test.js test/controls.test.js test/label-print.test.js",
     "test:perf": "node --test --test-concurrency=1 test/perf.test.js",
     "test:unit": "node --test test/gst-split.test.js"
   },

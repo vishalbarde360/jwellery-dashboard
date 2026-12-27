@@ -32,6 +32,9 @@ const s = new mongoose.Schema(
     hsn: { type: String, default: '7113' },
     branch: { type: mongoose.Schema.Types.ObjectId, ref: 'Branch' },
     status: { type: String, enum: STATUSES, default: 'available', index: true },
+    labelPrintCount: { type: Number, default: 0, min: 0 },
+    labelLastPrintedAt: { type: Date, default: null },
+    labelPrintTokens: { type: [String], default: [], select: false },
   },
   { timestamps: true }
 );

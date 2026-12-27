@@ -1,0 +1,37 @@
+import { test } from 'node:test';
+import assert from 'node:assert/strict';
+import { startApp } from './helpers.js';
+
+test('label print confirmation, filters, pagination, permissions and tenant isolation', async (t) => {
+  const app = await startApp({ dbName: 'Avira_test_label_print', port: 5107 });
+  t.after(() => app.stop());
+  const owner = await app.as('owner');
+  const cashier = await app.as('cashier');
+  const one = await app.addItem({ name: 'Label tracking test' });
+  const two = await app.addItem({ name: 'Label tracking test' });
+  const foreign = await app.addItem({ name: 'Other retailer label' }, app.tenants.rival);
+  const id = String(one._id);
+  const token = app.key();
+  const path = '/api/items?q=Label%20tracking%20test&status=available&labelStatus=unprinted&limit=1';
+  const first = await owner('GET', `${path}&page=1`);
+  const second = await owner('GET', `${path}&page=2`);
+  assert.equal(first.status, 200);
+  assert.equal(first.headers.get('x-total-count'), '2');
+  assert.notEqual(first.body[0]._id, second.body[0]._id);
+  assert.equal((await cashier('POST', '/api/barcodes/printed', { itemIds: [id], token })).status, 403);
+  const foreignAttempt = await owner('POST', '/api/barcodes/printed', { itemIds: [id, String(foreign._id)], token });
+  assert.equal(foreignAttempt.status, 404, JSON.stringify(foreignAttempt.body));
+  const saved = await owner('POST', '/api/barcodes/printed', { itemIds: [id], token });
+  assert.equal(saved.status, 200, JSON.stringify(saved.body));
+  assert.equal((await owner('POST', '/api/barcodes/printed', { itemIds: [id], token })).status, 200);
+  const doc = await app.db.collection('items').findOne({ _id: one._id });
+  assert.equal(doc.labelPrintCount, 1);
+  assert.ok(doc.labelLastPrintedAt);
+  const printed = await owner('GET', '/api/items?q=Label%20tracking%20test&labelStatus=printed');
+  const remaining = await owner('GET', '/api/items?q=Label%20tracking%20test&labelStatus=unprinted');
+  assert.deepEqual(printed.body.map((item) => item._id), [id]);
+  assert.deepEqual(remaining.body.map((item) => item._id), [String(two._id)]);
+  assert.equal((await owner('POST', '/api/barcodes/printed', { itemIds: [id], token: app.key() })).status, 200);
+  assert.equal((await owner('POST', '/api/barcodes/printed', { itemIds: [id], token })).status, 200);
+  assert.equal((await app.db.collection('items').findOne({ _id: one._id })).labelPrintCount, 2);
+});
