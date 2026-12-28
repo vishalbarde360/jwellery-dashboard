@@ -256,30 +256,30 @@ describe('Return limits: returns never exceed what was sold', () => {
   });
   const ret = (api, items, extra = {}) => api('POST', '/api/returns', { invoiceNo: inv.invoiceNo, items, reason: 'test', settlement: 'refund', refundMode: 'cash', ...extra });
   it('cannot refund more than the line was sold for', async () => {
-    const r = await ret(cashier, [{ barcode: a.barcode, refundValue: TOTAL_10G_22K + 0.01 }]);
+    const r = await ret(manager, [{ barcode: a.barcode, refundValue: TOTAL_10G_22K + 0.01 }]);
     assert.equal(r.status, 400);
-    assert.equal((await ret(cashier, [{ barcode: a.barcode, refundValue: 0 }])).status, 400);
-    assert.equal((await ret(cashier, [{ barcode: a.barcode, refundValue: -50 }])).status, 400);
+    assert.equal((await ret(manager, [{ barcode: a.barcode, refundValue: 0 }])).status, 400);
+    assert.equal((await ret(manager, [{ barcode: a.barcode, refundValue: -50 }])).status, 400);
   });
   it('cannot return a piece that is not on that bill', async () => {
     const other = await app.addItem();
-    assert.equal((await ret(cashier, [{ barcode: other.barcode }])).status, 400);
+    assert.equal((await ret(manager, [{ barcode: other.barcode }])).status, 400);
   });
   it('cannot list the same piece twice, nor return from a bill that does not exist', async () => {
-    assert.equal((await ret(cashier, [{ barcode: a.barcode }, { barcode: a.barcode }])).status, 400);
-    assert.equal((await cashier('POST', '/api/returns', { invoiceNo: 'INV-999999', items: [{ barcode: a.barcode }], reason: 'x', refundMode: 'cash' })).status, 404);
+    assert.equal((await ret(manager, [{ barcode: a.barcode }, { barcode: a.barcode }])).status, 400);
+    assert.equal((await manager('POST', '/api/returns', { invoiceNo: 'INV-999999', items: [{ barcode: a.barcode }], reason: 'x', refundMode: 'cash' })).status, 404);
   });
   it('a valid return is accepted once, the piece goes to "returned, under check", and a second return is refused', async () => {
-    const r = await ret(cashier, [{ barcode: a.barcode }]);
+    const r = await ret(manager, [{ barcode: a.barcode }]);
     assert.equal(r.status, 201, JSON.stringify(r.body));
     assert.equal(r.body.total, TOTAL_10G_22K);
-    assert.equal((await ret(cashier, [{ barcode: a.barcode }])).status, 409, 'duplicate while pending');
+    assert.equal((await ret(manager, [{ barcode: a.barcode }])).status, 409, 'duplicate while pending');
     // Rs 74,160 is above the manager's Rs 50,000 refund limit, so the owner approves (the limit itself is tested under Permissions)
     assert.equal((await manager('POST', `/api/returns/${r.body._id}/approve`)).status, 403);
     const ok = await owner('POST', `/api/returns/${r.body._id}/approve`);
     assert.equal(ok.status, 200, JSON.stringify(ok.body));
     assert.equal(await statusOf(a.barcode), 'returned_check');
-    assert.equal((await ret(cashier, [{ barcode: a.barcode }])).status, 409, 'duplicate after completion');
+    assert.equal((await ret(manager, [{ barcode: a.barcode }])).status, 409, 'duplicate after completion');
     assert.equal((await owner('POST', `/api/returns/${r.body._id}/approve`)).status, 404, 'cannot approve twice');
     // total refunded for this bill so far can never exceed what the returned lines were sold for
     const done = await app.db.collection('returns').find({ tenant: app.tenants.demo, invoiceNo: inv.invoiceNo, status: 'completed' }).toArray();
@@ -291,7 +291,7 @@ describe('Return limits: returns never exceed what was sold', () => {
     assert.equal((await sell(cashier, [a.barcode], TOTAL_10G_22K)).status, 201);
   });
   it('after it is re-sold on a NEW bill, the OLD bill can no longer be used to return it', async () => {
-    const r = await ret(cashier, [{ barcode: a.barcode }]);
+    const r = await ret(manager, [{ barcode: a.barcode }]);
     assert.equal(r.status, 409);
   });
 });
@@ -333,10 +333,13 @@ describe('Permissions: a cashier refund is rejected by the server', () => {
   before(async () => {
     const p = await app.addItem();
     const s = await sell(cashier, [p.barcode], TOTAL_10G_22K);
-    const r = await cashier('POST', '/api/returns', { invoiceNo: s.body.invoiceNo, items: [{ barcode: p.barcode }], reason: 'x', refundMode: 'cash' });
+    const r = await manager('POST', '/api/returns', { invoiceNo: s.body.invoiceNo, items: [{ barcode: p.barcode }], reason: 'x', refundMode: 'cash' });
     pending = { id: r.body._id, barcode: p.barcode };
   });
-  it('cashier cannot approve (or reject) a return', async () => {
+  it('cashier cannot list, create, approve, or reject returns', async () => {
+    assert.equal((await cashier('GET', '/api/returns')).status, 403);
+    assert.equal((await cashier('POST', '/api/returns', {})).status, 403);
+    assert.equal((await manager('GET', '/api/returns')).status, 200);
     assert.equal((await cashier('POST', `/api/returns/${pending.id}/approve`)).status, 403);
     assert.equal((await cashier('POST', `/api/returns/${pending.id}/reject`)).status, 403);
     assert.equal(await statusOf(pending.barcode), 'sold');
@@ -374,7 +377,7 @@ describe('Permissions: a cashier refund is rejected by the server', () => {
     await app.db.collection('settings').findOneAndUpdate({ tenant: app.tenants.demo }, { $set: { maxManagerRefund: 1000 } });
     const p = await app.addItem();
     const s = await sell(cashier, [p.barcode], TOTAL_10G_22K);
-    const r = await cashier('POST', '/api/returns', { invoiceNo: s.body.invoiceNo, items: [{ barcode: p.barcode }], reason: 'x', refundMode: 'cash' });
+    const r = await manager('POST', '/api/returns', { invoiceNo: s.body.invoiceNo, items: [{ barcode: p.barcode }], reason: 'x', refundMode: 'cash' });
     assert.equal((await manager('POST', `/api/returns/${r.body._id}/approve`)).status, 403);
     assert.equal(await statusOf(p.barcode), 'sold');
     assert.equal((await owner('POST', `/api/returns/${r.body._id}/approve`)).status, 200);

@@ -10,18 +10,18 @@ export const ROLE_INFO = {
   },
   manager: {
     label: 'Store manager',
-    does: 'Runs the day. Approves returns, transfers and stock corrections.',
+    does: 'Runs the day. Approves returns and transfers.',
     cannot: 'Change system settings.',
   },
   cashier: {
     label: 'Cashier',
     does: 'Scans, bills, takes payment, prints receipts and holds bills.',
-    cannot: 'See cost prices, change stock, or refund without permission.',
+    cannot: 'See cost prices, change stock, or access returns.',
   },
   inventory: {
     label: 'Inventory manager',
     does: 'Adds products, prints tags, receives and counts stock.',
-    cannot: 'Create sales or approve own adjustments.',
+    cannot: 'Create sales or approve stock corrections.',
   },
   accountant: {
     label: 'Accountant',
@@ -42,11 +42,11 @@ export const PERMISSIONS = {
   manager: [
     'billing.create', 'billing.hold', 'billing.discount',
     'returns.create', 'returns.approve', 'transfers.approve',
-    'stock.read', 'stock.adjust.approve', 'stock.inspect', 'stock.count',
+    'stock.read', 'stock.inspect', 'stock.count',
     'rates.read', 'rates.write', 'cost.read', 'reports.read', 'sales.read', 'price.override',
     'customers.read', 'customers.write',
   ],
-  cashier: ['billing.create', 'billing.hold', 'receipt.print', 'returns.create', 'stock.read', 'rates.read', 'customers.read', 'customers.write'],
+  cashier: ['billing.create', 'billing.hold', 'receipt.print', 'stock.read', 'rates.read', 'customers.read', 'customers.write'],
   inventory: ['products.write', 'tags.print', 'stock.read', 'stock.receive', 'stock.inspect', 'purchases.draft', 'stock.count', 'stock.adjust.request', 'cost.read', 'rates.read'],
   accountant: ['sales.read', 'purchases.read', 'tax.read', 'payments.read', 'reports.read', 'export.data', 'cost.read', 'stock.read', 'rates.read', 'customers.read'],
   sysadmin: ['users.manage', 'access.policy', 'system.config', 'integrations.manage', 'logs.read', 'audit.read'],

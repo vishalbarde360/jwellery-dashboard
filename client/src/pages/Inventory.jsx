@@ -40,7 +40,8 @@ const pageNums = (p, n) => {
 };
 
 export default function Inventory() {
-  const { can, settings } = useAuth();
+  const { can, settings, user } = useAuth();
+  const correctionOwner = user?.role === 'owner';
   const [sp, setSp] = useSearchParams();
   const get = (k) => sp.get(k) || '';
   const setParam = (k, v) => { const n = new URLSearchParams(sp); v ? n.set(k, v) : n.delete(k); if (k !== 'page') n.delete('page'); setSp(n, { replace: true }); };
@@ -386,7 +387,7 @@ export default function Inventory() {
         <section className="space-y-4">
           <div className={`${card} flex flex-wrap items-center gap-3 p-4`}>
             <div className="grid h-10 w-10 place-items-center rounded-lg text-white" style={{ background: MAROON }}>⚖</div>
-            <div className="min-w-0 flex-1"><h2 className="font-extrabold" style={{ color: MAROON }}>Dual-authorization stock corrections</h2><p className="text-xs text-stone-500">One person asks, a different person approves. A correction always needs a reason.</p></div>
+            <div className="min-w-0 flex-1"><h2 className="font-extrabold" style={{ color: MAROON }}>Stock corrections</h2><p className="text-xs text-stone-500">Only the owner can approve or reject a correction. A reason is required.</p></div>
             <span className="rounded-full bg-[#f6ead0] px-3 py-1 text-xs font-bold text-[#7a5a12]">{pending.length} pending review</span>
           </div>
 
@@ -399,19 +400,19 @@ export default function Inventory() {
                   {found === false && <div className="mt-1 text-xs text-red-700">No piece with this barcode.</div>}</div>
                 <div><label className={lab} htmlFor="as">Target adjustment status</label><select id="as" className={input} value={adj.newStatus} onChange={(e) => setAdj({ ...adj, newStatus: e.target.value })}>{['available', 'reserved', 'in_transit', 'damaged', 'lost'].map((k) => <option key={k} value={k}>{STATUS[k].label}</option>)}</select></div>
                 <div><label className={lab} htmlFor="ar">Reason (mandatory)</label><textarea id="ar" required rows={3} className={input} value={adj.reason} onChange={(e) => setAdj({ ...adj, reason: e.target.value })} /></div>
-                <button className={`${btnMain} w-full`} style={{ background: MAROON }} disabled={found === false}>Submit for manager approval</button>
+                <button className={`${btnMain} w-full`} style={{ background: MAROON }} disabled={found === false}>Submit correction request</button>
               </form>
             )}
 
             <div className={`${card} space-y-3 p-4`}>
-              <div className="flex items-center justify-between"><h3 className="font-extrabold" style={{ color: MAROON }}>Pending manager approvals</h3><span className="text-xs text-stone-500">{pending.length} awaiting</span></div>
+              <div className="flex items-center justify-between"><h3 className="font-extrabold" style={{ color: MAROON }}>Pending corrections</h3><span className="text-xs text-stone-500">{pending.length} awaiting</span></div>
               {pending.map((a) => (
                 <div key={a._id} className="rounded-lg border border-[#f0e6d4] p-3 text-sm">
                   <div className="flex items-center justify-between"><b>{a.item?.name || a.item?.barcode}</b><span className="flex items-center gap-1 text-xs">→ <Badge status={a.newStatus} /></span></div>
                   <div className="text-xs text-stone-500">{a.item?.barcode}</div>
                   <p className="mt-2 rounded bg-[#faf4e8] p-2 text-xs text-stone-700"><b>Reason:</b> {a.reason}</p>
                   <div className="mt-1 text-[11px] text-stone-400">Requested by {a.requestedBy?.name}{a.createdAt ? ` · ${fmtDateTime(a.createdAt, settings.timezone)}` : ''}</div>
-                  {can('stock.adjust.approve') && (
+                  {correctionOwner && (
                     <div className="mt-2 grid grid-cols-2 gap-2">
                       <button className={btnGhost} onClick={() => act(() => api.post(`/adjustments/${a._id}/reject`), 'Rejected')}>Reject request</button>
                       <button className={`${btnMain} !py-1.5 text-xs`} style={{ background: MAROON }} onClick={() => act(() => api.post(`/adjustments/${a._id}/approve`), 'Approved')}>Approve & lock piece</button>

@@ -48,7 +48,7 @@ export default function App() {
         <Route path="/system" element={<ProtectedRoute perm="system.config"><System /></ProtectedRoute>} />
         <Route path="/purchases" element={<Purchases />} />
         <Route path="/suppliers" element={<ProtectedRoute any={['purchases.draft', 'purchases.read']}><Suppliers /></ProtectedRoute>} />
-        <Route path="/returns" element={<Returns />} />
+        <Route path="/returns" element={<ProtectedRoute any={['returns.create', 'returns.approve']}><Returns /></ProtectedRoute>} />
         <Route path="/users" element={<ProtectedRoute perm="users.manage"><Users /></ProtectedRoute>} />
         <Route path="/account" element={<Account />} />
         <Route path="/audit" element={<ProtectedRoute perm="audit.read"><AuditLog /></ProtectedRoute>} />

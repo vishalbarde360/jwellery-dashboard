@@ -1,6 +1,6 @@
 import mongoose from 'mongoose';
 
-// Stock corrections are two-person: one requests, a DIFFERENT person approves.
+// Stock corrections are approved or rejected by the owner.
 export default mongoose.model(
   'StockAdjustment',
   new mongoose.Schema(

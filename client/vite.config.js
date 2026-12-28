@@ -7,7 +7,9 @@ export default defineConfig({
     port: 5173,
     proxy: {
       '/api': {
-        target: 'http://127.0.0.1:5000',
+        // Use the Node backend's IPv6 loopback listener. On Windows another
+        // application can occupy the IPv4 listener on the same port.
+        target: process.env.VITE_PROXY_TARGET || 'http://[::1]:5000',
         changeOrigin: true,
       },
     },

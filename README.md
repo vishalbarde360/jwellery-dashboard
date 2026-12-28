@@ -58,7 +58,7 @@ POST /api/invoices        Idempotency-Key: <unique code>
 - **Pricing**: exact decimals (decimal.js). Methods: `weight`, `gross_weight`, `fixed`. A manager can change a piece's price on a bill with a reason; it is logged with the original price.
 - **Daily rates**: `Daily rates` screen (owner, manager). Old bills never change.
 - **Customers**: name, phone, optional email, purchase history. **Invoices**: search, A4/thermal print, reprint (marked DUPLICATE COPY and logged).
-- **Inventory**: movement history per piece, corrections need a second person, stock valuation, and a reconcile check (every piece's status must equal its last movement).
+- **Inventory**: movement history per piece, stock corrections approved or rejected only by the owner, stock valuation, and a reconcile check (every piece's status must equal its last movement).
 - **Reports**: sales, stock, tax (CSV for owner and accountant). Returns are not netted off the tax report until credit notes (P1).
 - **Security**: helmet headers, HTTPS required in production, login rate limit, refuses a default JWT secret in production.
 - **Backups**: `npm run backup` (backs up AND restore-tests), `npm run restore:test`, `npm run restore -- <file> <new-db-name>`. Set `BACKUP_ENABLED=true` for a daily 02:00 run.
@@ -100,7 +100,7 @@ POST /api/invoices        Idempotency-Key: <unique code>
 | ------------------------- | --------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
 | Wrong price               | One pricing engine (`utils/pricing.js`) with unit tests. Rate changes are audited (`rate.set`, old and new rate); a move bigger than `maxRateChangePercent` (default 10%) must be confirmed.              |
 | Same piece sold twice     | Atomic claim of each piece inside one transaction; tested 12 rounds with concurrent sales.                                                                                                                |
-| Wrong stock               | Immutable stock movements, two-person adjustments, reconciliation report, and **stock counts**: `POST /api/inventory/counts` with scanned tags lists missing and unexpected pieces. It never edits stock. |
+| Wrong stock               | Immutable stock movements, owner-approved adjustments, reconciliation report, and **stock counts**: `POST /api/inventory/counts` with scanned tags lists missing and unexpected pieces. It never edits stock. |
 | Tax errors                | GST is a setting; CGST/SGST/IGST split; credit-note rows in the tax report; tax settings audited. A tax professional must verify.                                                                         |
 | Data loss                 | Automated backups with a tested restore.                                                                                                                                                                  |
 | Misuse of money features  | Permissions on the server, approvals, audit log.                                                                                                                                                          |
