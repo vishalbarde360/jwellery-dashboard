@@ -50,7 +50,23 @@ if (prod) {
   app.use((req, res, next) => (req.secure ? next() : res.status(426).json({ message: 'Use HTTPS' })));
   app.use(helmet.hsts({ maxAge: 31536000, includeSubDomains: true }));
 }
-app.use(cors({ origin: process.env.CLIENT_URL, exposedHeaders: ['X-Total-Count'] }));
+const allowedOrigins = [
+  'https://jwellery-dashboard-pos.vercel.app',
+];
+
+app.use(cors({
+  origin: (origin, callback) => {
+    if (!origin || allowedOrigins.includes(origin)) {
+      callback(null, true);
+    } else {
+      callback(new Error('Not allowed by CORS: ' + origin));
+    }
+  },
+  methods: ['GET', 'POST', 'PUT', 'PATCH', 'DELETE', 'OPTIONS'],
+  allowedHeaders: ['Content-Type', 'Authorization'],
+  exposedHeaders: ['X-Total-Count'],
+  credentials: true,
+}));
 app.use(express.json({ limit: '1mb' }));
 app.use(morgan('dev'));
 
